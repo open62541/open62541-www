@@ -154,6 +154,22 @@ The lifecycle of the plugin is attached to a server or client config. The
 <span class="n">UA_StatusCode</span>
 <span class="nf">UA_CertificateUtils_verifyApplicationUri</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="o">*</span><span class="n">certificate</span><span class="p">,</span>
 <span class="w">                                         </span><span class="k">const</span><span class="w"> </span><span class="n">UA_String</span><span class="w"> </span><span class="o">*</span><span class="n">applicationUri</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>Returns the ApplicationUri of the certificate, the URI in its
+subjectAltName extension. The certificate is DER or PEM encoded.</p>
+<p>Returns <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADCERTIFICATEURIINVALID</span></code> unless the
+subjectAltName has exactly one URI and the URI is not empty (Part 6
+§6.2.2), <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADCERTIFICATEINVALID</span></code> if the certificate cannot
+be decoded, <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADINVALIDARGUMENT</span></code> for a NULL argument or an
+empty certificate, <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADOUTOFMEMORY</span></code> if an allocation fails
+and <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADNOTSUPPORTED</span></code> without encryption support.</p>
+<p>On success, the caller owns the newly allocated ApplicationUri and clears
+it. On error, the ApplicationUri is a null string. The function keeps no
+state and is thread-safe.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span>
+<span class="nf">UA_CertificateUtils_getApplicationUri</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="o">*</span><span class="n">certificate</span><span class="p">,</span>
+<span class="w">                                      </span><span class="n">UA_String</span><span class="w"> </span><span class="o">*</span><span class="n">applicationUri</span><span class="p">);</span>
 
 <span class="cm">/* Get the expire date from certificate */</span>
 <span class="n">UA_StatusCode</span>
@@ -163,6 +179,25 @@ The lifecycle of the plugin is attached to a server or client config. The
 <span class="n">UA_StatusCode</span>
 <span class="nf">UA_CertificateUtils_getSubjectName</span><span class="p">(</span><span class="n">UA_ByteString</span><span class="w"> </span><span class="o">*</span><span class="n">certificate</span><span class="p">,</span>
 <span class="w">                                   </span><span class="n">UA_String</span><span class="w"> </span><span class="o">*</span><span class="n">subjectName</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>Returns the attributes of the Subject, or of the Issuer if <code class="docutils literal notranslate"><span class="pre">issuer</span></code> is
+true, in the order of the certificate. The certificate is DER or PEM
+encoded.</p>
+<p>The key of an attribute is its OID in dotted form, for example <code class="docutils literal notranslate"><span class="pre">2.5.4.3</span></code>
+for the CommonName. The value is a String in UTF-8. It is an empty Variant if
+the attribute is not a string or not valid in its string type.</p>
+<p>Returns <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADCERTIFICATEINVALID</span></code> if the certificate cannot
+be decoded, <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADINVALIDARGUMENT</span></code> for a NULL argument or an
+empty certificate, <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADOUTOFMEMORY</span></code> if an allocation fails
+and <code class="docutils literal notranslate"><span class="pre">UA_STATUSCODE_BADNOTSUPPORTED</span></code> without encryption support.</p>
+<p>On success, the caller frees the attributes with <code class="docutils literal notranslate"><span class="pre">UA_Array_delete</span></code>. On
+error, there are no attributes.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span>
+<span class="nf">UA_CertificateUtils_getNameAttributes</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="o">*</span><span class="n">certificate</span><span class="p">,</span>
+<span class="w">                                      </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">issuer</span><span class="p">,</span>
+<span class="w">                                      </span><span class="kt">size_t</span><span class="w"> </span><span class="o">*</span><span class="n">attributesSize</span><span class="p">,</span>
+<span class="w">                                      </span><span class="n">UA_KeyValuePair</span><span class="w"> </span><span class="o">**</span><span class="n">attributes</span><span class="p">);</span>
 
 <span class="n">UA_StatusCode</span>
 <span class="nf">UA_CertificateUtils_getThumbprint</span><span class="p">(</span><span class="n">UA_ByteString</span><span class="w"> </span><span class="o">*</span><span class="n">certificate</span><span class="p">,</span>
