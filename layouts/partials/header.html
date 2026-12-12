@@ -5,9 +5,17 @@
     1. Added support for params.header.hideTitle configuration option (line 20-22)
     2. Added GitHub icon support for buttons when .icon is true (lines 55-58, 65-68, 117-120, 127-130)
     3. Added support for target attribute in submenu links (e.g., target="_blank")
+    4. Training banner above the navigation, from params.trainingBanner
 */}}
 {{ $headerConfig := .Site.Params.header }}
 {{ $dropdownConfig := $headerConfig.menu.dropdown }}
+{{ with .Site.Params.trainingBanner }}{{ if .enable }}
+<!-- Training Banner: text and link in hugo.toml [params.trainingBanner] -->
+<aside class="training-banner w-full bg-gradient-to-r from-primary-700 to-primary-800 text-white px-4 py-3 md:py-0 flex flex-wrap md:flex-nowrap items-center justify-center gap-x-2 text-center text-sm lg:text-base font-medium" aria-label="Training announcement">
+    <span class="min-w-0 md:truncate">{{ .text }}</span>
+    <a href="{{ .url }}" target="_blank" rel="noopener noreferrer" class="flex-shrink-0 whitespace-nowrap underline font-bold hover:text-primary-100">{{ .linkText | default "Register now" }}</a>
+</aside>
+{{ end }}{{ end }}
 <div class="mobile-menu-wrapper">
     <input type="checkbox" id="nav-toggle" class="nav-toggle">
     <header class="site-header w-full z-50 {{ with $headerConfig.background }}{{ . }}{{ else }}bg-white/80 backdrop-blur-sm{{ end }} {{ with $headerConfig.border }}{{ . }}{{ else }}border-b border-gray-100{{ end }}">
@@ -176,14 +184,26 @@
     <script>
         (function() {
             var navToggle = document.getElementById('nav-toggle');
+            var navContent = document.querySelector('.nav-content');
+            // The page cannot scroll while the menu is open, so the menu must
+            // end at the bottom of the viewport: it starts below the header,
+            // which the training banner pushes down by a varying height.
+            function fitMenu() {
+                if (navToggle.checked && navContent) {
+                    navContent.style.maxHeight = Math.max(0, window.innerHeight - navContent.getBoundingClientRect().top) + 'px';
+                }
+            }
             if (navToggle) {
                 navToggle.addEventListener('change', function() {
                     if (this.checked) {
                         document.body.style.overflow = 'hidden';
+                        fitMenu();
                     } else {
                         document.body.style.overflow = '';
+                        if (navContent) navContent.style.maxHeight = '';
                     }
                 });
+                window.addEventListener('resize', fitMenu);
             }
         })();
     </script>
