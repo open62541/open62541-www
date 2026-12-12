@@ -101,6 +101,14 @@ interaction with the server must go through the public server API.</p>
 <p>Drivers are created separately and added to a server after the server has been
 initialized. See the <a class="reference internal" href="server.html#drivers"><span class="std std-ref">Drivers</span></a> for the
 generic <code class="docutils literal notranslate"><span class="pre">UA_Driver</span></code> interface and lifecycle hooks.</p>
+<p>When a client invokes a driver Method, local service calls made by the driver
+inherit the client’s <a class="reference internal" href="server.html#server-current-session"><span class="std std-ref">current session</span></a>. For
+example, a client may have permission to delete a file through a Method while
+its session lacks permission to delete the corresponding address-space node.
+Check the result of the node operation before discarding the driver’s record.</p>
+<p>The server restores the caller’s session when it returns from a driver hook.
+Functions and hooks called directly by the driver share that scope. A hook
+that pushes a session temporarily should pop it before returning to the driver.</p>
 <div class="toctree-wrapper compound">
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="driver_mdns.html">Multicast DNS Discovery Driver</a></li>
