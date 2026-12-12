@@ -85,6 +85,7 @@
 <li class="toctree-l4"><a class="reference internal" href="#result-setters">Result setters</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="#cancelling-an-individual-operation">Cancelling an individual operation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#submitting-local-async-requests">Submitting local async requests</a></li>
 </ul>
 </li>
@@ -1740,6 +1741,28 @@ and operation type.</p>
 </div>
 </section>
 </section>
+<section id="cancelling-an-individual-operation">
+<h3>Cancelling an individual operation<a class="headerlink" href="#cancelling-an-individual-operation" title="Link to this heading"></a></h3>
+<p>Use the original pointer from the Read, Write or Call handler while its result
+setter is outstanding. Synchronize use of the pointer with the result handoff.
+Returns true if the operation was pending and reason is a Bad StatusCode. The
+requester receives reason as the operation status. After result delivery,
+asyncOperationCancelCallback receives the pointer if configured and the result
+setter is still outstanding. Call the matching result setter exactly once.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_cancelAsyncRead</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_DataValue</span><span class="w"> </span><span class="o">*</span><span class="n">result</span><span class="p">,</span>
+<span class="w">                          </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">reason</span><span class="p">);</span>
+
+<span class="n">UA_Boolean</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_cancelAsyncWrite</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_DataValue</span><span class="w"> </span><span class="o">*</span><span class="n">value</span><span class="p">,</span>
+<span class="w">                           </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">reason</span><span class="p">);</span>
+
+<span class="n">UA_Boolean</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_cancelAsyncCall</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_Variant</span><span class="w"> </span><span class="o">*</span><span class="n">output</span><span class="p">,</span>
+<span class="w">                          </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">reason</span><span class="p">);</span>
+</pre></div>
+</div>
+</section>
 <section id="submitting-local-async-requests">
 <h3>Submitting local async requests<a class="headerlink" href="#submitting-local-async-requests" title="Link to this heading"></a></h3>
 <p>Call <code class="docutils literal notranslate"><span class="pre">UA_Server_read_async</span></code>, <code class="docutils literal notranslate"><span class="pre">UA_Server_write_async</span></code> or
@@ -2516,9 +2539,6 @@ belongs to one server at a time. The usual usage is:</p>
 <span class="cm">                                    * (default: 0 -&gt; unbounded) */</span>
 <span class="w">    </span><span class="n">UA_UInt32</span><span class="w"> </span><span class="n">webSocketMaxQueueSize</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Max bytes queued for a slow WebSocket</span>
 <span class="cm">                                      * peer (default: 16 * webSocketBufSize) */</span>
-<span class="w">    </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="n">webSocketCertificate</span><span class="p">;</span><span class="w"> </span><span class="cm">/* TLS certificate, DER or PEM */</span>
-<span class="w">    </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="n">webSocketPrivateKey</span><span class="p">;</span><span class="w">  </span><span class="cm">/* TLS private key, DER or PEM */</span>
-<span class="w">    </span><span class="n">UA_String</span><span class="w"> </span><span class="n">webSocketPrivateKeyPassword</span><span class="p">;</span>
 
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">httpEnabled</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Default: false */</span>
 <span class="w">    </span><span class="cm">/* Allow the non-standard, unencrypted opc.http scheme. This removes</span>
@@ -2538,9 +2558,6 @@ belongs to one server at a time. The usual usage is:</p>
 <span class="cm">     * the corresponding ServerUrl. An explicitly set empty String</span>
 <span class="cm">     * listens on all interfaces without changing the advertised hostname. */</span>
 <span class="w">    </span><span class="n">UA_String</span><span class="w"> </span><span class="n">httpListenAddress</span><span class="p">;</span>
-<span class="w">    </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="n">httpCertificate</span><span class="p">;</span><span class="w">  </span><span class="cm">/* TLS certificate, DER or PEM */</span>
-<span class="w">    </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="n">httpPrivateKey</span><span class="p">;</span><span class="w">   </span><span class="cm">/* TLS private key, DER or PEM */</span>
-<span class="w">    </span><span class="n">UA_String</span><span class="w"> </span><span class="n">httpPrivateKeyPassword</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* Security and Encryption</span>
 <span class="cm">     * ~~~~~~~~~~~~~~~~~~~~~~~ */</span>
