@@ -1,7 +1,12 @@
 name: Deploy Hugo site to GitHub Pages
 
+# Pushes to main build and deploy. Pull requests against main only build,
+# so a dependency, Hugo or Node change is proven before the merge deploys it.
 on:
   push:
+    branches:
+      - main
+  pull_request:
     branches:
       - main
 
@@ -9,35 +14,45 @@ on:
 permissions:
   contents: write
 
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
+# Deployments share one group: never cancel a running deployment, only skip
+# runs queued between the one in progress and the latest. Pull request builds
+# get a group per branch, and a newer push to the branch cancels the old build.
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'push' && 'pages' || format('pr-build-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     env:
-      HUGO_VERSION: 0.165.0
+      HUGO_VERSION: 0.172.1
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0
 
+      # Since 0.170 there is only one Hugo edition; the hugo_extended_* files
+      # are aliases kept for old setups. The .deb is checked against the
+      # release's checksum file before it is installed.
       - name: Setup Hugo
+        working-directory: ${{ runner.temp }}
         run: |
-          wget -O hugo.deb https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb
-          sudo dpkg -i hugo.deb
+          deb="hugo_${HUGO_VERSION}_linux-amd64.deb"
+          sums="hugo_${HUGO_VERSION}_checksums.txt"
+          base="https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}"
+          wget -q "${base}/${deb}" "${base}/${sums}"
+          grep "  ${deb}\$" "${sums}" | sha256sum -c -
+          sudo dpkg -i "${deb}"
+          hugo version
 
       # Hugo >= 0.165 runs PostCSS under node --permission, which Node 20
       # does not support. Node 22+ is required.
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
 
       - name: Install dependencies
@@ -53,6 +68,7 @@ jobs:
           HUGO_ENV: production
 
       - name: Deploy to gh-pages-new
+        if: github.event_name == 'push'
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
