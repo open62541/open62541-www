@@ -99,13 +99,39 @@ core SDK, driver implementations can be architecture- and operating
 system-specific. They may use platform facilities internally, but their
 interaction with the server must go through the public server API.</p>
 <p>Drivers are created separately and added to a server after the server has been
-initialized. See the <a class="reference internal" href="server.html#drivers"><span class="std std-ref">Drivers</span></a> for the
-generic <code class="docutils literal notranslate"><span class="pre">UA_Driver</span></code> interface and lifecycle hooks.</p>
+initialized. See <a class="reference internal" href="server.html#drivers"><span class="std std-ref">Drivers</span></a> for the generic <code class="docutils literal notranslate"><span class="pre">UA_Driver</span></code> interface and
+lifecycle hooks, and <a class="reference internal" href="server.html#server-node-ownership"><span class="std std-ref">Node Ownership and Locking</span></a> for the lifetime of nodes
+created or captured by a driver.</p>
+<p>Driver hooks start with application ownership. Push the registered driver
+before creating nodes, capturing application nodes or setting their locks.
+A successful push holds the server lock. Pop on the same thread, including
+on errors. Here a driver takes responsibility for an existing application
+node and protects it against deletion.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="n">UA_StatusCode</span>
+<span class="nf">captureNode</span><span class="p">(</span><span class="n">UA_Driver</span><span class="w"> </span><span class="o">*</span><span class="n">driver</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">id</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">driver</span><span class="o">-&gt;</span><span class="n">server</span><span class="p">;</span>
+<span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">res</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_pushNodeOwner</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">driver</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">res</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">res</span><span class="p">;</span>
+<span class="w">    </span><span class="n">res</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_transferNodeOwnership</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="w">    </span><span class="n">UA_NodeLockMask</span><span class="w"> </span><span class="n">locks</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">res</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">res</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_getNodeLocks</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">locks</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">res</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">res</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_setNodeLocks</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">locks</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">UA_NODELOCK_DELETE</span><span class="p">);</span>
+<span class="w">    </span><span class="n">UA_Server_popNodeOwner</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">res</span><span class="p">;</span>
+<span class="p">}</span>
+</pre></div>
+</div>
 <p>When a client invokes a driver Method, local service calls made by the driver
 inherit the client’s <a class="reference internal" href="server.html#server-current-session"><span class="std std-ref">current session</span></a>. For
 example, a client may have permission to delete a file through a Method while
 its session lacks permission to delete the corresponding address-space node.
-Check the result of the node operation before discarding the driver’s record.</p>
+Before changing the backend, use <code class="docutils literal notranslate"><span class="pre">UA_Server_checkDeleteNode</span></code> to check
+<a class="reference internal" href="server.html#server-node-deletion"><span class="std std-ref">Node Deletion</span></a> for the current session. This check is a snapshot.
+<code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code> checks again, so handle a failure before discarding
+the driver’s record.</p>
 <p>The server restores the caller’s session when it returns from a driver hook.
 Functions and hooks called directly by the driver share that scope. A hook
 that pushes a session temporarily should pop it before returning to the driver.</p>

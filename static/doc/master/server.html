@@ -79,7 +79,9 @@
 <li class="toctree-l3"><a class="reference internal" href="#viewnode">ViewNode</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#nodeset-import">NodeSet Import</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#node-lifecycle-constructors-destructors-and-node-contexts">Node Lifecycle: Constructors, Destructors and Node Contexts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#node-ownership-and-locking">Node Ownership and Locking</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#detailed-node-construction">Detailed Node Construction</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#node-deletion">Node Deletion</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#reference-management">Reference Management</a></li>
 </ul>
 </li>
@@ -291,8 +293,8 @@ shutdown, the caller must start it before driving it.</p>
 <section id="timed-callbacks">
 <h2>Timed Callbacks<a class="headerlink" href="#timed-callbacks" title="Link to this heading"></a></h2>
 <p>The EventLoop invokes timed callbacks directly, either once or at a cyclic
-interval. A timer callback that pushes a session must pop it before
-returning.</p>
+interval. A timer callback that pushes a session or node owner must pop
+it before returning.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">UA_ServerCallback</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">data</span><span class="p">);</span>
 
 <span class="cm">/* Add a callback for execution at a specified time. If the indicated time lies</span>
@@ -1144,7 +1146,8 @@ node, you may pass a pointer <cite>outNewNodeId</cite>, which will (after a succ
 node insertion) contain the nodeId of the new node. You may also pass a
 <code class="docutils literal notranslate"><span class="pre">NULL</span></code> pointer if this result is not needed.</p>
 <p>See the Section <a class="reference internal" href="#node-lifecycle"><span class="std std-ref">Node Lifecycle: Constructors, Destructors and Node Contexts</span></a> on constructors and on attaching
-user-defined data to nodes.</p>
+user-defined data to nodes. See <a class="reference internal" href="#server-node-ownership"><span class="std std-ref">Node Ownership and Locking</span></a> for the
+lifetime of a node and <a class="reference internal" href="#server-node-deletion"><span class="std std-ref">Node Deletion</span></a> for recursive deletion.</p>
 <p>The Section <a class="reference internal" href="util.html#default-node-attributes"><span class="std std-ref">Default Node Attributes</span></a> contains useful starting points
 for defining node attributes. Forgetting to set the ValueRank or the
 AccessLevel leads to errors that can be hard to track down for new users. The
@@ -1703,14 +1706,87 @@ ObjectTypeNodes. It gets called for instances of this node-type.</p>
 </pre></div>
 </div>
 </section>
+<section id="node-ownership-and-locking">
+<span id="server-node-ownership"></span><h3>Node Ownership and Locking<a class="headerlink" href="#node-ownership-and-locking" title="Link to this heading"></a></h3>
+<p>Every node has an owner responsible for its lifetime. The application
+(<code class="docutils literal notranslate"><span class="pre">NULL</span></code>) is the default owner. The server uses its <code class="docutils literal notranslate"><span class="pre">UA_Server</span></code> pointer
+and registered drivers use their <code class="docutils literal notranslate"><span class="pre">UA_Driver</span></code> pointer. Ownership is
+independent of the current session and its access rights. Recursive
+<a class="reference internal" href="#server-node-deletion"><span class="std std-ref">Node Deletion</span></a> stops at ownership boundaries.</p>
+<p>The server keeps a stack of node owners. Node constructors use the current
+owner, even below a parent with a different owner. Network requests and
+callbacks invoked by the server start with application ownership.
+Children instantiated from a type and Method argument properties take
+the owner of the instance or Method. Referencing an existing node leaves
+its owner unchanged.</p>
+<p>Push the owner before creating or capturing nodes. A successful push holds
+the server lock until the matching pop on the same thread. Keep the scope
+short and pop on every exit. The server restores both stacks on return
+from a server-dispatched callback. A callback cannot pop its caller’s
+owner. Functions invoked directly share their caller’s scope.</p>
+<p>Pushing an unknown driver or popping an empty scope returns
+<code class="docutils literal notranslate"><span class="pre">BadInvalidState</span></code>. A full stack returns <code class="docutils literal notranslate"><span class="pre">BadTooManyOperations</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_Server_transferNodeOwnership</span></code> transfers a single node to the current
+owner. The server compares the node’s owner with <code class="docutils literal notranslate"><span class="pre">expectedOwner</span></code> and
+updates it atomically. A mismatch returns <code class="docutils literal notranslate"><span class="pre">BadInvalidState</span></code>. Children
+keep their owners. Delete or transfer all owned nodes before freeing a
+driver.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_pushNodeOwner</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">owner</span><span class="p">);</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_popNodeOwner</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
+
+<span class="n">UA_THREADSAFE</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span>
+<span class="n">UA_Server_getCurrentNodeOwner</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_getNodeOwner</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">**</span><span class="n">outOwner</span><span class="p">);</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_transferNodeOwnership</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span>
+<span class="w">                                </span><span class="k">const</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">expectedOwner</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>Nodes start unlocked. Only the current owner can change a node’s locks.
+The check and the update are atomic. An owner mismatch returns
+<code class="docutils literal notranslate"><span class="pre">BadInvalidState</span></code>. Transferring ownership preserves the locks.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_CONTEXT</span></code> protects the context pointer.
+<code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_CALLBACKS</span></code> protects a Method’s callback, a Variable’s value
+source and notifications, or an ObjectType’s or VariableType’s lifecycle
+callbacks. Attempts to replace a protected field return <code class="docutils literal notranslate"><span class="pre">BadNotWritable</span></code>.
+These locks do not prevent value writes or Method calls.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_DELETE</span></code> prevents deletion through DeleteNodes and
+<code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code>. Local deletion by the admin session during server
+shutdown ignores this bit.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_Server_setNodeLocks</span></code> replaces the entire mask. To unlock only the
+callbacks, read the mask with <code class="docutils literal notranslate"><span class="pre">UA_Server_getNodeLocks</span></code> and clear
+<code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_CALLBACKS</span></code> before setting it again. Passing zero clears all
+locks. An invalid mask leaves the previous settings intact.</p>
+<p>The server and its drivers lock the callbacks they install. A driver that
+also supplies the node context locks that pointer. When releasing a callback
+on a node with an application-supplied context, the driver preserves the
+context and its lock. An application replacing either field must keep the
+callback and context compatible.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="n">UA_Byte</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="p">;</span>
+<span class="cp">#define UA_NODELOCK_CONTEXT   0x01u</span>
+<span class="cp">#define UA_NODELOCK_CALLBACKS 0x02u</span>
+<span class="cp">#define UA_NODELOCK_DELETE    0x04u</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_setNodeLocks</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="w"> </span><span class="n">locks</span><span class="p">);</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_getNodeLocks</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="w"> </span><span class="o">*</span><span class="n">outLocks</span><span class="p">);</span>
+</pre></div>
+</div>
+</section>
 <section id="detailed-node-construction">
 <h3>Detailed Node Construction<a class="headerlink" href="#detailed-node-construction" title="Link to this heading"></a></h3>
-<p>The method pair UA_Server_addNode_begin and _finish splits the AddNodes
-service in two parts. This is useful if the node shall be modified before
-finish the instantiation. For example to add children with specific NodeIds.
-Otherwise, mandatory children (e.g. of an ObjectType) are added with
-pseudo-random unique NodeIds. Existing children are detected during the
-_finish part via their matching BrowseName.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">UA_Server_addNode_begin</span></code> and <code class="docutils literal notranslate"><span class="pre">UA_Server_addNode_finish</span></code> to modify a
+node before instantiation completes. For example, add mandatory children
+with specific NodeIds between the two calls. The finish step matches
+existing children by BrowseName and generates NodeIds for missing ones.</p>
 <dl class="simple">
 <dt>The _begin method:</dt><dd><ul class="simple">
 <li><p>creates the node</p></li>
@@ -1722,9 +1798,9 @@ _finish part via their matching BrowseName.</p>
 </dd>
 </dl>
 <p>You can add an object node without a parent if you set the parentNodeId and
-referenceTypeId to UA_NODE_ID_NULL. Then you need to add the parent reference
+referenceTypeId to UA_NODEID_NULL. Then you need to add the parent reference
 and hasTypeDef reference yourself before calling the _finish method.
-Not that this is only allowed for object nodes.</p>
+This is only allowed for Object nodes.</p>
 <dl class="simple">
 <dt>The _finish method:</dt><dd><ul class="simple">
 <li><p>copies mandatory children</p></li>
@@ -1753,15 +1829,33 @@ arguments which are added in the finish step (if not yet already there)</p>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addNode_finish</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">);</span>
 
-
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addMethodNode_finish</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span>
 <span class="w">                         </span><span class="n">UA_MethodCallback</span><span class="w"> </span><span class="n">method</span><span class="p">,</span>
 <span class="w">                         </span><span class="kt">size_t</span><span class="w"> </span><span class="n">inputArgumentsSize</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_Argument</span><span class="w"> </span><span class="o">*</span><span class="n">inputArguments</span><span class="p">,</span>
 <span class="w">                         </span><span class="kt">size_t</span><span class="w"> </span><span class="n">outputArgumentsSize</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_Argument</span><span class="w"> </span><span class="o">*</span><span class="n">outputArguments</span><span class="p">);</span>
+</pre></div>
+</div>
+</section>
+<section id="node-deletion">
+<span id="server-node-deletion"></span><h3>Node Deletion<a class="headerlink" href="#node-deletion" title="Link to this heading"></a></h3>
+<p>DeleteNodes and <code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code> recursively remove hierarchical
+children with the same owner as the requested node. A child survives if
+another hierarchical parent with that owner remains outside the deletion
+set. Recursion stops at a change of owner. For example, an application
+node added below a driver-owned directory survives removal of the directory.</p>
+<p><code class="docutils literal notranslate"><span class="pre">deleteReferences</span></code> controls whether incoming references to the deleted
+nodes are removed. Deletion is recursive with either setting.</p>
+<p>For each requested node the server checks delete access and deletion locks
+on the entire deletion set before running any destructors. A denial leaves
+that set in place. A deletion lock returns <code class="docutils literal notranslate"><span class="pre">BadNoDeleteRights</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_Server_checkDeleteNode</span></code> runs the same checks for the current session
+without deleting nodes or running destructors. The result applies to the
+current address space. <code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code> repeats the checks.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_checkDeleteNode</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span>
+<span class="w">                          </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">deleteReferences</span><span class="p">);</span>
 
-
-<span class="cm">/* Deletes a node and optionally all references leading to the node. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_deleteNode</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span>
 <span class="w">                     </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">deleteReferences</span><span class="p">);</span>
@@ -1770,6 +1864,11 @@ arguments which are added in the finish step (if not yet already there)</p>
 </section>
 <section id="reference-management">
 <h3>Reference Management<a class="headerlink" href="#reference-management" title="Link to this heading"></a></h3>
+<p>Drivers rely on hierarchical references for recursive cleanup. Between
+nodes of the same driver, AddReferences rejects hierarchical cycles and
+DeleteReferences requires bidirectional removal and another parent owned
+by that driver. Reparent a child by adding the new reference first.
+These rules also apply to the C API.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addReference</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">sourceId</span><span class="p">,</span>
 <span class="w">                       </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">refTypeId</span><span class="p">,</span>
@@ -2203,6 +2302,20 @@ server shuts down, the drivers are also stopped.</p>
 <p>Drivers can use the server’s public API to the full extent. For example
 add/remove nodes, or register connections and timers in the server’s
 EventLoop.</p>
+<p>Register a driver with <code class="docutils literal notranslate"><span class="pre">UA_Server_addDriver</span></code> before it creates or captures
+nodes (see <a class="reference internal" href="#server-node-ownership"><span class="std std-ref">Node Ownership and Locking</span></a>). By default the server has 62
+driver slots, including built-in drivers. Registration returns
+<code class="docutils literal notranslate"><span class="pre">BadResourceUnavailable</span></code> when all slots are occupied. A detached driver
+retains its slot while it owns nodes or is on the owner stack. It can
+unlock, delete or transfer its nodes and must register again before
+acquiring any more. Pop all its owner scopes before freeing it.</p>
+<p>A stopped driver may retain nodes for restart. Before freeing itself, the
+driver deletes every node it still owns in the order its resources require.
+Each driver keeps its own cleanup roots and starts recursive deletion there.
+When transferring a node, account for any children that become independent
+roots. Transfer their ownership too or keep them for separate deletion.
+On surviving nodes the driver releases callbacks and contexts that depend
+on it, and removes references it added between surviving nodes.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* GENERIC permits multiple instances. Other driver types</span>
 <span class="cm"> * can be added only once to a server. */</span>
 <span class="k">typedef</span><span class="w"> </span><span class="k">enum</span><span class="w"> </span><span class="p">{</span>
@@ -2256,9 +2369,8 @@ EventLoop.</p>
 
 <span class="w">    </span><span class="cm">/* Stopping is asynchronous and might need a few iterations of the eventloop</span>
 <span class="cm">     * to succeed. All Drivers are stopped during the shutdown of the server.</span>
-<span class="cm">     * Once fully stopped, the Driver must no longer rely on the server</span>
-<span class="cm">     * backpointer. So it can be detached and _free'd at runtime of the</span>
-<span class="cm">     * server. */</span>
+<span class="cm">     * A fully stopped driver can be detached. The server must remain available</span>
+<span class="cm">     * until the driver has finished cleaning up its address-space resources. */</span>
 <span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">stop</span><span class="p">)(</span><span class="n">UA_Driver</span><span class="w"> </span><span class="o">*</span><span class="n">sc</span><span class="p">);</span>
 
 <span class="w">    </span><span class="cm">/* Clean up and delete the Driver. Can fail if it is not fully stopped. When</span>
@@ -2270,7 +2382,8 @@ EventLoop.</p>
 <span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">free</span><span class="p">)(</span><span class="n">UA_Driver</span><span class="w"> </span><span class="o">*</span><span class="n">sc</span><span class="p">);</span>
 <span class="p">};</span>
 
-<span class="cm">/* Adds the Driver to the server. Starts the driver if the server is already</span>
+<span class="cm">/* Register the driver before it creates or captures address-space nodes.</span>
+<span class="cm"> * Adds the Driver to the server. Starts the driver if the server is already</span>
 <span class="cm"> * started and returns the start result. A failed start rolls back registration</span>
 <span class="cm"> * and leaves ownership with the caller. The server backpointer is retained</span>
 <span class="cm"> * for cleanup; stop the driver if needed before freeing it. */</span>
@@ -2736,8 +2849,8 @@ belongs to one server at a time. The usual usage is:</p>
 <span class="cm">     * ModellingRule of their InstanceDeclaration */</span>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">modellingRulesOnInstances</span><span class="p">;</span>
 
-<span class="w">    </span><span class="cm">/* Copy Method instance declarations into each Object instance instead of</span>
-<span class="cm">     * adding a reference to the Method on the ObjectType. Default is false. */</span>
+<span class="w">    </span><span class="cm">/* Copy Method declarations and their argument definitions into each Object</span>
+<span class="cm">     * instance. By default instances reference the Method on the ObjectType. */</span>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">copyMethodsOnInstances</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* Limits</span>
