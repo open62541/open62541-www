@@ -131,6 +131,8 @@ variable.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;open62541/plugin/log_stdout.h&gt;</span>
 <span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;open62541/server.h&gt;</span>
 
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;stdlib.h&gt;</span>
+
 <span class="k">static</span><span class="w"> </span><span class="kt">void</span>
 <span class="nf">updateCurrentTime</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_DateTime</span><span class="w"> </span><span class="n">now</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_DateTime_now</span><span class="p">();</span>
@@ -186,13 +188,12 @@ write operation.</p>
 <span class="w">                </span><span class="s">"The variable was updated"</span><span class="p">);</span>
 <span class="p">}</span>
 
-<span class="k">static</span><span class="w"> </span><span class="kt">void</span>
+<span class="k">static</span><span class="w"> </span><span class="n">UA_StatusCode</span>
 <span class="nf">addValueCallbackToCurrentTimeVariable</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">currentNodeId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_NODEID_STRING</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="s">"current-time-value-callback"</span><span class="p">);</span>
-<span class="w">    </span><span class="n">UA_ValueCallback</span><span class="w"> </span><span class="n">callback</span><span class="w"> </span><span class="p">;</span>
-<span class="w">    </span><span class="n">callback</span><span class="p">.</span><span class="n">onRead</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">beforeReadTime</span><span class="p">;</span>
-<span class="w">    </span><span class="n">callback</span><span class="p">.</span><span class="n">onWrite</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">afterWriteTime</span><span class="p">;</span>
-<span class="w">    </span><span class="n">UA_Server_setVariableNode_valueCallback</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">currentNodeId</span><span class="p">,</span><span class="w"> </span><span class="n">callback</span><span class="p">);</span>
+<span class="w">    </span><span class="n">UA_ValueSourceNotifications</span><span class="w"> </span><span class="n">callback</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="n">beforeReadTime</span><span class="p">,</span><span class="w"> </span><span class="n">afterWriteTime</span><span class="p">};</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">UA_Server_setVariableNode_internalValueSource</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">currentNodeId</span><span class="p">,</span>
+<span class="w">                                                         </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">callback</span><span class="p">);</span>
 <span class="p">}</span>
 </pre></div>
 </div>
@@ -254,7 +255,13 @@ its own memory management.</p>
 <span class="w">    </span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_new</span><span class="p">();</span>
 
 <span class="w">    </span><span class="n">addCurrentTimeVariable</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
-<span class="w">    </span><span class="n">addValueCallbackToCurrentTimeVariable</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">res</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">addValueCallbackToCurrentTimeVariable</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">res</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">UA_LOG_ERROR</span><span class="p">(</span><span class="n">UA_Log_Stdout</span><span class="p">,</span><span class="w"> </span><span class="n">UA_LOGCATEGORY_APPLICATION</span><span class="p">,</span>
+<span class="w">                     </span><span class="s">"Could not set the value callback: %s"</span><span class="p">,</span><span class="w"> </span><span class="n">UA_StatusCode_name</span><span class="p">(</span><span class="n">res</span><span class="p">));</span>
+<span class="w">        </span><span class="n">UA_Server_delete</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">EXIT_FAILURE</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
 <span class="w">    </span><span class="n">addCurrentTimeDataSourceVariable</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
 
 <span class="w">    </span><span class="n">UA_Server_runUntilInterrupt</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
