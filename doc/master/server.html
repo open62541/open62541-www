@@ -57,7 +57,13 @@
 <li class="toctree-l2"><a class="reference internal" href="#timed-callbacks">Timed Callbacks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#application-notification">Application Notification</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#securechannel-handling">SecureChannel Handling</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#session-handling">Session Handling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#session-handling">Session Handling</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#session-lifecycle">Session lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#session-context">Session context</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#session-attributes">Session attributes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#current-session">Current session</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="#attribute-service-set">Attribute Service Set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#method-service-set">Method Service Set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#view-service-set">View Service Set</a></li>
@@ -73,7 +79,9 @@
 <li class="toctree-l3"><a class="reference internal" href="#viewnode">ViewNode</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#nodeset-import">NodeSet Import</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#node-lifecycle-constructors-destructors-and-node-contexts">Node Lifecycle: Constructors, Destructors and Node Contexts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#node-ownership-and-locking">Node Ownership and Locking</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#detailed-node-construction">Detailed Node Construction</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#node-deletion">Node Deletion</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#reference-management">Reference Management</a></li>
 </ul>
 </li>
@@ -183,8 +191,8 @@ callbacks are executed.</p>
 <span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span>
 <span class="nf">UA_Server_newWithConfig</span><span class="p">(</span><span class="n">UA_ServerConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">);</span>
 
-<span class="cm">/* Delete the server and its configuration. Requires a fully stopped server;</span>
-<span class="cm"> * otherwise, return an error without deleting it. See the shutdown APIs below. */</span>
+<span class="cm">/* Delete the server and its configuration. Requires a fully stopped server.</span>
+<span class="cm"> * End any current session scope first. See the shutdown APIs below. */</span>
 <span class="n">UA_StatusCode</span>
 <span class="nf">UA_Server_delete</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
 
@@ -267,7 +275,8 @@ shutdown, the caller must start it before driving it.</p>
 <span class="cm"> * @param server The server object.</span>
 <span class="cm"> * @return GOOD once fully stopped, or an EventLoop error if shutdown could not</span>
 <span class="cm"> *         complete. Returns BADINVALIDARGUMENT for NULL and BADINVALIDSTATE</span>
-<span class="cm"> *         from an initiating callback, cancellation notification or result callback. */</span>
+<span class="cm"> *         from an initiating callback, cancellation notification or result</span>
+<span class="cm"> *         callback, or while a session scope is active. */</span>
 <span class="n">UA_StatusCode</span>
 <span class="nf">UA_Server_run_shutdown</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
 
@@ -283,8 +292,9 @@ shutdown, the caller must start it before driving it.</p>
 </section>
 <section id="timed-callbacks">
 <h2>Timed Callbacks<a class="headerlink" href="#timed-callbacks" title="Link to this heading"></a></h2>
-<p>Timed callback are executed at their defined timestamp. The callback can also
-be registered with a cyclic repetition interval.</p>
+<p>The EventLoop invokes timed callbacks directly, either once or at a cyclic
+interval. A timer callback that pushes a session or node owner must pop
+it before returning.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">UA_ServerCallback</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">data</span><span class="p">);</span>
 
 <span class="cm">/* Add a callback for execution at a specified time. If the indicated time lies</span>
@@ -338,7 +348,8 @@ be registered with a cyclic repetition interval.</p>
 <section id="application-notification">
 <h2>Application Notification<a class="headerlink" href="#application-notification" title="Link to this heading"></a></h2>
 <p>The server defines callbacks to notify the application on defined triggering
-points. These callbacks are executed with the (re-entrant) server-mutex held.</p>
+points. These callbacks are executed with the (re-entrant) server-mutex held.
+The current session for a notification callback is the admin session.</p>
 <p>The different types of callback are disambiguated by their type enum. Besides
 the global notification callback (which is always triggered), the server
 configuration contains specialized callbacks that trigger only for specific
@@ -365,7 +376,7 @@ reconnect.</p>
 </pre></div>
 </div>
 <p>A SecureChannel carries application-defined attributes in a key-value map,
-mirroring the <a class="reference internal" href="#server-session-handling"><span class="std std-ref">session attributes</span></a> below.
+mirroring the <a class="reference internal" href="#session-attributes"><span class="std std-ref">Session attributes</span></a> below.
 This lets the application attach its own per-channel state, for example
 from the secureChannelNotificationCallback once it has looked at the
 channel’s SecurityMode.</p>
@@ -435,39 +446,92 @@ fall back to the server-wide tcpMaxMsgSize.</p></li>
 </section>
 <section id="session-handling">
 <span id="server-session-handling"></span><h2>Session Handling<a class="headerlink" href="#session-handling" title="Link to this heading"></a></h2>
-<p>Sessions are managed via the OPC UA Session Service Set (CreateSession,
-ActivateSession, CloseSession). Session identifiers are Guid-NodeIds.</p>
-<p>The creation of sessions is passed to the <a class="reference internal" href="plugin_accesscontrol.html#access-control"><span class="std std-ref">AccessControl Plugin API</span></a>. There, the
-authentication information is evaluated and a context-pointer is attached to
-the new session. The context pointer (and the session identifier) are then
-forwarded to all user-defined callbacks that can be triggere by a session.</p>
-<p>When the operations from the OPC UA Services are invoked locally via the
-C-API, this implies that the operations are executed with the access rights
-of the “admin-session” that is always present in a server. Any AccessControl
-checks are omitted for the admin-session.</p>
-<p>The admin-session has the identifier
-<code class="docutils literal notranslate"><span class="pre">g=00000001-0000-0000-0000-000000000000</span></code>. Its session context pointer needs
-to be manually set (NULL by default).</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="kt">void</span>
-<span class="nf">UA_Server_setAdminSessionContext</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">context</span><span class="p">);</span>
+<p>A session determines whose access rights apply to a server operation.
+In addition to local and network sessions, each server has two built-in
+sessions.</p>
+<ul class="simple">
+<li><p>The <strong>admin session</strong> has all rights and bypasses user access checks.
+Local C API operations run as admin by default. A NULL session ID pointer
+selects admin. Its NodeId is <code class="docutils literal notranslate"><span class="pre">g=00000001-0000-0000-0000-000000000000</span></code>.</p></li>
+<li><p>The <strong>null session</strong> has no access rights. The server uses it to dispatch
+network requests that can run without a bound session. To run local code
+with no session rights, call <code class="docutils literal notranslate"><span class="pre">UA_Server_pushNullSession</span></code>, or pass
+<code class="docutils literal notranslate"><span class="pre">&amp;UA_NODEID_NULL</span></code> to <code class="docutils literal notranslate"><span class="pre">UA_Server_pushSession</span></code>. Closing the null session
+or accessing its context or attributes returns <code class="docutils literal notranslate"><span class="pre">BadSessionIdInvalid</span></code>.</p></li>
+</ul>
+<section id="session-lifecycle">
+<h3>Session lifecycle<a class="headerlink" href="#session-lifecycle" title="Link to this heading"></a></h3>
+<p>Network clients use the OPC UA Session Service Set to create, activate and
+close sessions. During activation the <a class="reference internal" href="plugin_accesscontrol.html#access-control"><span class="std std-ref">AccessControl Plugin API</span></a> plugin
+authenticates the user. Network sessions expire after their negotiated
+timeout if the client makes no requests. Applications can also create a
+local session with the C API. Both kinds of session have a GUID NodeId.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Create an active local session and return its id. The optional context is</span>
+<span class="cm"> * available to callbacks from creation onwards. Push the id to run local</span>
+<span class="cm"> * services under this session's access rights. Local sessions count towards</span>
+<span class="cm"> * maxSessions and live until explicit close or server shutdown. They have no</span>
+<span class="cm"> * network authentication token. The application owns the context.</span>
+<span class="cm"> *</span>
+<span class="cm"> * With RBAC enabled, assign registered role NodeIds to the session using</span>
+<span class="cm"> * UA_Server_setSessionAttribute with the qualified name "0:roles". */</span>
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_createSession</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">sessionContext</span><span class="p">,</span>
+<span class="w">                        </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">outSessionId</span><span class="p">);</span>
 
-<span class="cm">/* Close a session and reject new requests immediately. While the server is</span>
+<span class="cm">/* Close a local or network session and reject new requests immediately.</span>
+<span class="cm"> * Closing the admin session returns BadInvalidState. While the server is</span>
 <span class="cm"> * running, final notifications and session-context cleanup occur asynchronously,</span>
 <span class="cm"> * after outstanding service responses. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_closeSession</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">sessionId</span><span class="p">);</span>
 </pre></div>
 </div>
-<p>Besides the session context pointer from the AccessControl plugin, a session
-carries attributes in a key-value map. Always defined (and read-only) session
-attributes are:</p>
+</section>
+<section id="session-context">
+<h3>Session context<a class="headerlink" href="#session-context" title="Link to this heading"></a></h3>
+<p>Each session carries an application-owned context pointer. Method and
+Variable callbacks receive it alongside the session id. For a local
+session, pass the initial pointer to <code class="docutils literal notranslate"><span class="pre">UA_Server_createSession</span></code>. For a
+network session, the access control plugin can set it during activation.
+Coordinate replacements with the plugin, which receives the current
+pointer on reactivation and close.</p>
+<p>The admin session’s context defaults to NULL.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_getSessionContext</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">sessionId</span><span class="p">,</span>
+<span class="w">                            </span><span class="kt">void</span><span class="w"> </span><span class="o">**</span><span class="n">context</span><span class="p">);</span>
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_setSessionContext</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">sessionId</span><span class="p">,</span>
+<span class="w">                            </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">context</span><span class="p">);</span>
+
+<span class="cp">#define UA_Server_setAdminSessionContext(server, context) \</span>
+<span class="cp">    ((void)UA_Server_setSessionContext((server), NULL, (context)))</span>
+</pre></div>
+</div>
+</section>
+<section id="session-attributes">
+<span id="id3"></span><h3>Session attributes<a class="headerlink" href="#session-attributes" title="Link to this heading"></a></h3>
+<p>Session attributes are addressed by qualified name. The following keys in
+namespace zero have a meaning defined by the server or its default plugins.</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">0:localeIds</span></code> (<code class="docutils literal notranslate"><span class="pre">UA_String</span></code>): List of preferred languages</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">0:clientDescription</span></code> (<code class="docutils literal notranslate"><span class="pre">UA_ApplicationDescription</span></code>): Client description</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">0:sessionName</span></code> (<code class="docutils literal notranslate"><span class="pre">String</span></code>): Client-defined name of the session</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">0:clientUserId</span></code> (<code class="docutils literal notranslate"><span class="pre">String</span></code>): User identifier used to activate the session</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0:localeIds</span></code> (String array, read-only) contains the preferred locales in
+order of preference.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0:clientDescription</span></code> (ApplicationDescription, read-only) describes the
+client application.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0:sessionName</span></code> (String, read-only) contains the name supplied by the
+client.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0:clientUserId</span></code> (String, read-only) identifies the user who activated
+the session.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0:roles</span></code> (NodeId array, read/write with RBAC enabled) contains the roles
+assigned to the session. Writing replaces the entire list. Each NodeId must
+identify a registered role. Deleting the attribute clears the assignment.
+With RBAC disabled, this key behaves like a custom attribute.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0:channelSecurityPolicyUri</span></code> (String, read/write) is set by the default
+access control plugin during network session activation. The plugin uses
+the stored endpoint security policy URI when transferring subscriptions.</p></li>
 </ul>
-<p>Additional attributes can be set manually with the API below.</p>
+<p>Setting or deleting a read-only attribute returns BadNotWritable.
+Applications can store additional attributes under their own qualified
+names.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Returns a shallow copy of the attribute (don't _clear or _delete manually).</span>
 <span class="cm"> * While the method is thread-safe, the returned value is not protected. Only</span>
 <span class="cm"> * use it in a (callback) context where the server is locked for the current</span>
@@ -505,16 +569,73 @@ attributes are:</p>
 </pre></div>
 </div>
 </section>
+<section id="current-session">
+<span id="server-current-session"></span><h3>Current session<a class="headerlink" href="#current-session" title="Link to this heading"></a></h3>
+<p>The server maintains a stack with the admin session at its base. The session
+at the top is the current session. Every operation that checks session
+access rights uses the rights of the current session.</p>
+<p>Before dispatching a network service request, the server uses the request’s
+authentication token and SecureChannel to identify the session that sent it
+and pushes that session onto the stack. For a service that can run without
+a bound session, the server pushes the null session if none is bound.
+In that scope, local services requiring an activated session return
+<code class="docutils literal notranslate"><span class="pre">BadSessionIdInvalid</span></code>.
+When dispatch ends, the server pops the session, restoring the previous one.</p>
+<p>Method and Variable callbacks inherit the current session. For example,
+when a client calls a Method and its callback calls
+<code class="docutils literal notranslate"><span class="pre">UA_Server_writeValue</span></code>, the write checks the client’s permissions on the
+Variable. Use <code class="docutils literal notranslate"><span class="pre">UA_Server_getCurrentSessionId</span></code> to identify the current
+session.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Copy the current session id into outSessionId. The null session yields</span>
+<span class="cm"> * UA_NODEID_NULL. Outside a session scope this returns the admin session id. */</span>
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_getCurrentSessionId</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">outSessionId</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>A callback running in a client or null session can push the admin session
+when it needs to perform server administration. Check the push result.
+On return from a server-dispatched application callback, the server pops
+any sessions that callback pushed. To restore the previous session earlier,
+call <code class="docutils literal notranslate"><span class="pre">UA_Server_popSession</span></code>. Nested callbacks can only pop their own
+pushes. Functions called directly by application code share the enclosing
+scope.</p>
+<p>An application thread enters the server in the admin session by default.
+To queue work on behalf of a client, copy its session id in the callback.
+On the worker thread, push that id and check the result before doing the
+work. A push fails if the session has closed or expired.</p>
+<p>A successful push holds the server lock until the matching pop. Keep the
+scope short. Outside a server-dispatched callback, pop on the same thread
+on every exit. The server holds its lock while dispatching a callback.
+Return from that callback before waiting for a thread that needs the
+server.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Push a session by id. Pass NULL for admin or &amp;UA_NODEID_NULL for the null</span>
+<span class="cm"> * session. A successful push holds the server lock until its matching pop.</span>
+<span class="cm"> * Pair calls on the same thread unless the enclosing callback returns first.</span>
+<span class="cm"> * Returns BadSessionIdInvalid for an unknown, closed or expired session, or</span>
+<span class="cm"> * BadTooManyOperations when the stack is full. Pushing a session leaves its</span>
+<span class="cm"> * activation state unchanged. */</span>
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_pushSession</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">sessionId</span><span class="p">);</span>
+
+<span class="cp">#define UA_Server_pushAdminSession(server) \</span>
+<span class="cp">    UA_Server_pushSession((server), NULL)</span>
+
+<span class="cp">#define UA_Server_pushNullSession(server) \</span>
+<span class="cp">    UA_Server_pushSession((server), &amp;UA_NODEID_NULL)</span>
+
+<span class="cm">/* Pop the most recent session pushed by this callback or application thread.</span>
+<span class="cm"> * Returns BadInvalidState if there is no such push. */</span>
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_popSession</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
+</pre></div>
+</div>
+</section>
+</section>
 <section id="attribute-service-set">
 <h2>Attribute Service Set<a class="headerlink" href="#attribute-service-set" title="Link to this heading"></a></h2>
 <p>Read and write node attributes locally.</p>
-<p>The following attributes cannot be read, since the local “admin” user always
-has full rights.</p>
-<ul class="simple">
-<li><p>UserWriteMask</p></li>
-<li><p>UserAccessLevel</p></li>
-<li><p>UserExecutable</p></li>
-</ul>
+<p>Local reads of UserWriteMask, UserAccessLevel and UserExecutable return
+the permissions of the <a class="reference internal" href="#server-current-session"><span class="std std-ref">Current session</span></a> for the node.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Read an attribute of a node. Returns a deep copy. */</span>
 <span class="n">UA_DataValue</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_read</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_ReadValueId</span><span class="w"> </span><span class="o">*</span><span class="n">item</span><span class="p">,</span>
@@ -899,9 +1020,10 @@ information model.</p>
 <section id="monitoreditem-service-set">
 <span id="local-monitoreditems"></span><h2>MonitoredItem Service Set<a class="headerlink" href="#monitoreditem-service-set" title="Link to this heading"></a></h2>
 <p>MonitoredItems are used with the Subscription mechanism of OPC UA to
-transported notifications for data changes and events. MonitoredItems can
+transport notifications for data changes and events. MonitoredItems can
 also be registered locally. Notifications are then forwarded to a
-user-defined callback instead of a remote client.</p>
+user-defined callback instead of a remote client. The local creation and
+deletion functions use the admin session, even inside another session scope.</p>
 <p>Local notifications are delivered asynchronously when control next returns
 to the EventLoop.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cp">#ifdef UA_ENABLE_SUBSCRIPTIONS</span>
@@ -1024,7 +1146,8 @@ node, you may pass a pointer <cite>outNewNodeId</cite>, which will (after a succ
 node insertion) contain the nodeId of the new node. You may also pass a
 <code class="docutils literal notranslate"><span class="pre">NULL</span></code> pointer if this result is not needed.</p>
 <p>See the Section <a class="reference internal" href="#node-lifecycle"><span class="std std-ref">Node Lifecycle: Constructors, Destructors and Node Contexts</span></a> on constructors and on attaching
-user-defined data to nodes.</p>
+user-defined data to nodes. See <a class="reference internal" href="#server-node-ownership"><span class="std std-ref">Node Ownership and Locking</span></a> for the
+lifetime of a node and <a class="reference internal" href="#server-node-deletion"><span class="std std-ref">Node Deletion</span></a> for recursive deletion.</p>
 <p>The Section <a class="reference internal" href="util.html#default-node-attributes"><span class="std std-ref">Default Node Attributes</span></a> contains useful starting points
 for defining node attributes. Forgetting to set the ValueRank or the
 AccessLevel leads to errors that can be hard to track down for new users. The
@@ -1583,14 +1706,87 @@ ObjectTypeNodes. It gets called for instances of this node-type.</p>
 </pre></div>
 </div>
 </section>
+<section id="node-ownership-and-locking">
+<span id="server-node-ownership"></span><h3>Node Ownership and Locking<a class="headerlink" href="#node-ownership-and-locking" title="Link to this heading"></a></h3>
+<p>Every node has an owner responsible for its lifetime. The application
+(<code class="docutils literal notranslate"><span class="pre">NULL</span></code>) is the default owner. The server uses its <code class="docutils literal notranslate"><span class="pre">UA_Server</span></code> pointer
+and registered drivers use their <code class="docutils literal notranslate"><span class="pre">UA_Driver</span></code> pointer. Ownership is
+independent of the current session and its access rights. Recursive
+<a class="reference internal" href="#server-node-deletion"><span class="std std-ref">Node Deletion</span></a> stops at ownership boundaries.</p>
+<p>The server keeps a stack of node owners. Node constructors use the current
+owner, even below a parent with a different owner. Network requests and
+callbacks invoked by the server start with application ownership.
+Children instantiated from a type and Method argument properties take
+the owner of the instance or Method. Referencing an existing node leaves
+its owner unchanged.</p>
+<p>Push the owner before creating or capturing nodes. A successful push holds
+the server lock until the matching pop on the same thread. Keep the scope
+short and pop on every exit. The server restores both stacks on return
+from a server-dispatched callback. A callback cannot pop its caller’s
+owner. Functions invoked directly share their caller’s scope.</p>
+<p>Pushing an unknown driver or popping an empty scope returns
+<code class="docutils literal notranslate"><span class="pre">BadInvalidState</span></code>. A full stack returns <code class="docutils literal notranslate"><span class="pre">BadTooManyOperations</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_Server_transferNodeOwnership</span></code> transfers a single node to the current
+owner. The server compares the node’s owner with <code class="docutils literal notranslate"><span class="pre">expectedOwner</span></code> and
+updates it atomically. A mismatch returns <code class="docutils literal notranslate"><span class="pre">BadInvalidState</span></code>. Children
+keep their owners. Delete or transfer all owned nodes before freeing a
+driver.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_pushNodeOwner</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">owner</span><span class="p">);</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_popNodeOwner</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
+
+<span class="n">UA_THREADSAFE</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span>
+<span class="n">UA_Server_getCurrentNodeOwner</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_getNodeOwner</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">**</span><span class="n">outOwner</span><span class="p">);</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_transferNodeOwnership</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span>
+<span class="w">                                </span><span class="k">const</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">expectedOwner</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>Nodes start unlocked. Only the current owner can change a node’s locks.
+The check and the update are atomic. An owner mismatch returns
+<code class="docutils literal notranslate"><span class="pre">BadInvalidState</span></code>. Transferring ownership preserves the locks.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_CONTEXT</span></code> protects the context pointer.
+<code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_CALLBACKS</span></code> protects a Method’s callback, a Variable’s value
+source and notifications, or an ObjectType’s or VariableType’s lifecycle
+callbacks. Attempts to replace a protected field return <code class="docutils literal notranslate"><span class="pre">BadNotWritable</span></code>.
+These locks do not prevent value writes or Method calls.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_DELETE</span></code> prevents deletion through DeleteNodes and
+<code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code>. Local deletion by the admin session during server
+shutdown ignores this bit.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_Server_setNodeLocks</span></code> replaces the entire mask. To unlock only the
+callbacks, read the mask with <code class="docutils literal notranslate"><span class="pre">UA_Server_getNodeLocks</span></code> and clear
+<code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_CALLBACKS</span></code> before setting it again. Passing zero clears all
+locks. An invalid mask leaves the previous settings intact.</p>
+<p>The server and its drivers lock the callbacks they install. A driver that
+also supplies the node context locks that pointer. When releasing a callback
+on a node with an application-supplied context, the driver preserves the
+context and its lock. An application replacing either field must keep the
+callback and context compatible.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="n">UA_Byte</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="p">;</span>
+<span class="cp">#define UA_NODELOCK_CONTEXT   0x01u</span>
+<span class="cp">#define UA_NODELOCK_CALLBACKS 0x02u</span>
+<span class="cp">#define UA_NODELOCK_DELETE    0x04u</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_setNodeLocks</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="w"> </span><span class="n">locks</span><span class="p">);</span>
+
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_getNodeLocks</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="w"> </span><span class="o">*</span><span class="n">outLocks</span><span class="p">);</span>
+</pre></div>
+</div>
+</section>
 <section id="detailed-node-construction">
 <h3>Detailed Node Construction<a class="headerlink" href="#detailed-node-construction" title="Link to this heading"></a></h3>
-<p>The method pair UA_Server_addNode_begin and _finish splits the AddNodes
-service in two parts. This is useful if the node shall be modified before
-finish the instantiation. For example to add children with specific NodeIds.
-Otherwise, mandatory children (e.g. of an ObjectType) are added with
-pseudo-random unique NodeIds. Existing children are detected during the
-_finish part via their matching BrowseName.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">UA_Server_addNode_begin</span></code> and <code class="docutils literal notranslate"><span class="pre">UA_Server_addNode_finish</span></code> to modify a
+node before instantiation completes. For example, add mandatory children
+with specific NodeIds between the two calls. The finish step matches
+existing children by BrowseName and generates NodeIds for missing ones.</p>
 <dl class="simple">
 <dt>The _begin method:</dt><dd><ul class="simple">
 <li><p>creates the node</p></li>
@@ -1602,17 +1798,17 @@ _finish part via their matching BrowseName.</p>
 </dd>
 </dl>
 <p>You can add an object node without a parent if you set the parentNodeId and
-referenceTypeId to UA_NODE_ID_NULL. Then you need to add the parent reference
+referenceTypeId to UA_NODEID_NULL. Then you need to add the parent reference
 and hasTypeDef reference yourself before calling the _finish method.
-Not that this is only allowed for object nodes.</p>
+This is only allowed for Object nodes.</p>
 <dl class="simple">
 <dt>The _finish method:</dt><dd><ul class="simple">
 <li><p>copies mandatory children</p></li>
-<li><p>calls the node constructor(s) at the end</p></li>
-<li><p>may remove the node if it encounters an error.</p></li>
+<li><p>calls the node constructor(s) at the end.</p></li>
 </ul>
 </dd>
 </dl>
+<p>If _finish fails, the caller can delete the node created by _begin.</p>
 <p>The special UA_Server_addMethodNode_finish method needs to be used for method
 nodes, since there you need to explicitly specify the input and output
 arguments which are added in the finish step (if not yet already there)</p>
@@ -1633,15 +1829,33 @@ arguments which are added in the finish step (if not yet already there)</p>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addNode_finish</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">);</span>
 
-
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addMethodNode_finish</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span>
 <span class="w">                         </span><span class="n">UA_MethodCallback</span><span class="w"> </span><span class="n">method</span><span class="p">,</span>
 <span class="w">                         </span><span class="kt">size_t</span><span class="w"> </span><span class="n">inputArgumentsSize</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_Argument</span><span class="w"> </span><span class="o">*</span><span class="n">inputArguments</span><span class="p">,</span>
 <span class="w">                         </span><span class="kt">size_t</span><span class="w"> </span><span class="n">outputArgumentsSize</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_Argument</span><span class="w"> </span><span class="o">*</span><span class="n">outputArguments</span><span class="p">);</span>
+</pre></div>
+</div>
+</section>
+<section id="node-deletion">
+<span id="server-node-deletion"></span><h3>Node Deletion<a class="headerlink" href="#node-deletion" title="Link to this heading"></a></h3>
+<p>DeleteNodes and <code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code> recursively remove hierarchical
+children with the same owner as the requested node. A child survives if
+another hierarchical parent with that owner remains outside the deletion
+set. Recursion stops at a change of owner. For example, an application
+node added below a driver-owned directory survives removal of the directory.</p>
+<p><code class="docutils literal notranslate"><span class="pre">deleteReferences</span></code> controls whether incoming references to the deleted
+nodes are removed. Deletion is recursive with either setting.</p>
+<p>For each requested node the server checks delete access and deletion locks
+on the entire deletion set before running any destructors. A denial leaves
+that set in place. A deletion lock returns <code class="docutils literal notranslate"><span class="pre">BadNoDeleteRights</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_Server_checkDeleteNode</span></code> runs the same checks for the current session
+without deleting nodes or running destructors. The result applies to the
+current address space. <code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code> repeats the checks.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_checkDeleteNode</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span>
+<span class="w">                          </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">deleteReferences</span><span class="p">);</span>
 
-
-<span class="cm">/* Deletes a node and optionally all references leading to the node. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_deleteNode</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span>
 <span class="w">                     </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">deleteReferences</span><span class="p">);</span>
@@ -1650,6 +1864,11 @@ arguments which are added in the finish step (if not yet already there)</p>
 </section>
 <section id="reference-management">
 <h3>Reference Management<a class="headerlink" href="#reference-management" title="Link to this heading"></a></h3>
+<p>Drivers rely on hierarchical references for recursive cleanup. Between
+nodes of the same driver, AddReferences rejects hierarchical cycles and
+DeleteReferences requires bidirectional removal and another parent owned
+by that driver. Reparent a child by adding the new reference first.
+These rules also apply to the C API.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addReference</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">sourceId</span><span class="p">,</span>
 <span class="w">                       </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">refTypeId</span><span class="p">,</span>
@@ -1665,7 +1884,7 @@ arguments which are added in the finish step (if not yet already there)</p>
 </section>
 </section>
 <section id="async-operations">
-<span id="id3"></span><h2>Async Operations<a class="headerlink" href="#async-operations" title="Link to this heading"></a></h2>
+<span id="id4"></span><h2>Async Operations<a class="headerlink" href="#async-operations" title="Link to this heading"></a></h2>
 <p>An <em>initiating callback</em> implements a Read, Write or Call. It uses a <em>result
 setter</em> to complete deferred work. A local requester receives the outcome in
 a <em>result callback</em>; a remote client receives a service response.
@@ -1773,7 +1992,9 @@ once, including on cancellation. An error return means it will not be called.
 The return code reports acceptance, not the operation’s result.</p>
 <p>Drive the EventLoop while requests are pending. For synchronous completion,
 the result callback may run before the API returns; otherwise it runs on the
-EventLoop.</p>
+EventLoop. A deferred result callback runs with the session that submitted
+the request if it is still live, or with the null session if it has closed
+or expired. See <a class="reference internal" href="#server-current-session"><span class="std std-ref">Current session</span></a>.</p>
 <p>Result data is borrowed for the result callback’s duration; copy it to keep it.
 Keep <code class="docutils literal notranslate"><span class="pre">asyncOpContext</span></code> valid until the result callback finishes, or longer if
 still used by the application.</p>
@@ -1807,7 +2028,7 @@ checked periodically, not at an exact deadline.</p>
 </section>
 </section>
 <section id="events">
-<span id="id4"></span><h2>Events<a class="headerlink" href="#events" title="Link to this heading"></a></h2>
+<span id="id5"></span><h2>Events<a class="headerlink" href="#events" title="Link to this heading"></a></h2>
 <p>Events are emitted by objects in the OPC UA information model. Starting at
 the source-node, the events “bubble up” in the hierarchy of objects and are
 caught by MonitoredItems listening for them.</p>
@@ -2073,7 +2294,7 @@ mDNS driver.</p>
 </div>
 </section>
 <section id="drivers">
-<span id="id5"></span><h2>Drivers<a class="headerlink" href="#drivers" title="Link to this heading"></a></h2>
+<span id="id6"></span><h2>Drivers<a class="headerlink" href="#drivers" title="Link to this heading"></a></h2>
 <p>Drivers are different from other “plugins” in that they have an explicit
 stateful lifecycle and can be started/stopped at runtime. Their lifecycle is
 however dependent on the server into which the drivers are embedded. When the
@@ -2081,6 +2302,20 @@ server shuts down, the drivers are also stopped.</p>
 <p>Drivers can use the server’s public API to the full extent. For example
 add/remove nodes, or register connections and timers in the server’s
 EventLoop.</p>
+<p>Register a driver with <code class="docutils literal notranslate"><span class="pre">UA_Server_addDriver</span></code> before it creates or captures
+nodes (see <a class="reference internal" href="#server-node-ownership"><span class="std std-ref">Node Ownership and Locking</span></a>). By default the server has 62
+driver slots, including built-in drivers. Registration returns
+<code class="docutils literal notranslate"><span class="pre">BadResourceUnavailable</span></code> when all slots are occupied. A detached driver
+retains its slot while it owns nodes or is on the owner stack. It can
+unlock, delete or transfer its nodes and must register again before
+acquiring any more. Pop all its owner scopes before freeing it.</p>
+<p>A stopped driver may retain nodes for restart. Before freeing itself, the
+driver deletes every node it still owns in the order its resources require.
+Each driver keeps its own cleanup roots and starts recursive deletion there.
+When transferring a node, account for any children that become independent
+roots. Transfer their ownership too or keep them for separate deletion.
+On surviving nodes the driver releases callbacks and contexts that depend
+on it, and removes references it added between surviving nodes.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* GENERIC permits multiple instances. Other driver types</span>
 <span class="cm"> * can be added only once to a server. */</span>
 <span class="k">typedef</span><span class="w"> </span><span class="k">enum</span><span class="w"> </span><span class="p">{</span>
@@ -2134,9 +2369,8 @@ EventLoop.</p>
 
 <span class="w">    </span><span class="cm">/* Stopping is asynchronous and might need a few iterations of the eventloop</span>
 <span class="cm">     * to succeed. All Drivers are stopped during the shutdown of the server.</span>
-<span class="cm">     * Once fully stopped, the Driver must no longer rely on the server</span>
-<span class="cm">     * backpointer. So it can be detached and _free'd at runtime of the</span>
-<span class="cm">     * server. */</span>
+<span class="cm">     * A fully stopped driver can be detached. The server must remain available</span>
+<span class="cm">     * until the driver has finished cleaning up its address-space resources. */</span>
 <span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">stop</span><span class="p">)(</span><span class="n">UA_Driver</span><span class="w"> </span><span class="o">*</span><span class="n">sc</span><span class="p">);</span>
 
 <span class="w">    </span><span class="cm">/* Clean up and delete the Driver. Can fail if it is not fully stopped. When</span>
@@ -2148,7 +2382,8 @@ EventLoop.</p>
 <span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">free</span><span class="p">)(</span><span class="n">UA_Driver</span><span class="w"> </span><span class="o">*</span><span class="n">sc</span><span class="p">);</span>
 <span class="p">};</span>
 
-<span class="cm">/* Adds the Driver to the server. Starts the driver if the server is already</span>
+<span class="cm">/* Register the driver before it creates or captures address-space nodes.</span>
+<span class="cm"> * Adds the Driver to the server. Starts the driver if the server is already</span>
 <span class="cm"> * started and returns the start result. A failed start rolls back registration</span>
 <span class="cm"> * and leaves ownership with the caller. The server backpointer is retained</span>
 <span class="cm"> * for cleanup; stop the driver if needed before freeing it. */</span>
@@ -2239,11 +2474,11 @@ so the server is able to reach it.</p>
 <span class="cm">/* Get namespace by name from the server. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_getNamespaceByName</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_String</span><span class="w"> </span><span class="n">namespaceUri</span><span class="p">,</span>
-<span class="w">                             </span><span class="kt">size_t</span><span class="o">*</span><span class="w"> </span><span class="n">foundIndex</span><span class="p">);</span>
+<span class="w">                             </span><span class="n">UA_UInt16</span><span class="o">*</span><span class="w"> </span><span class="n">foundIndex</span><span class="p">);</span>
 
 <span class="cm">/* Get namespace by id from the server. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
-<span class="n">UA_Server_getNamespaceByIndex</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">size_t</span><span class="w"> </span><span class="n">namespaceIndex</span><span class="p">,</span>
+<span class="n">UA_Server_getNamespaceByIndex</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">namespaceIndex</span><span class="p">,</span>
 <span class="w">                              </span><span class="n">UA_String</span><span class="w"> </span><span class="o">*</span><span class="n">foundUri</span><span class="p">);</span>
 </pre></div>
 </div>
@@ -2365,7 +2600,7 @@ defining permissions per role on individual nodes or entire namespaces.</p>
 </section>
 </section>
 <section id="server-configuration">
-<span id="id6"></span><h2>Server Configuration<a class="headerlink" href="#server-configuration" title="Link to this heading"></a></h2>
+<span id="id7"></span><h2>Server Configuration<a class="headerlink" href="#server-configuration" title="Link to this heading"></a></h2>
 <p>Do not modify the configuration while the server is running. A configuration
 belongs to one server at a time. The usual usage is:</p>
 <ol class="arabic simple">
@@ -2614,8 +2849,8 @@ belongs to one server at a time. The usual usage is:</p>
 <span class="cm">     * ModellingRule of their InstanceDeclaration */</span>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">modellingRulesOnInstances</span><span class="p">;</span>
 
-<span class="w">    </span><span class="cm">/* Copy Method instance declarations into each Object instance instead of</span>
-<span class="cm">     * adding a reference to the Method on the ObjectType. Default is false. */</span>
+<span class="w">    </span><span class="cm">/* Copy Method declarations and their argument definitions into each Object</span>
+<span class="cm">     * instance. By default instances reference the Method on the ObjectType. */</span>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">copyMethodsOnInstances</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* Limits</span>
@@ -3047,10 +3282,8 @@ and cannot be removed at runtime.</p>
 </section>
 <section id="session-role-management">
 <h4>Session Role Management<a class="headerlink" href="#session-role-management" title="Link to this heading"></a></h4>
-<p>Session roles are managed via the generic session attribute API using the
-key <code class="docutils literal notranslate"><span class="pre">UA_QUALIFIEDNAME(0,</span> <span class="pre">&quot;roles&quot;)</span></code>. The value is a <code class="docutils literal notranslate"><span class="pre">UA_NodeId[]</span></code>
-array of the roles assigned to the session.</p>
-<p>All role NodeIds are validated against the server’s role registry on write.</p>
+<p>The following examples use the <code class="docutils literal notranslate"><span class="pre">0:roles</span></code> attribute described under
+<a class="reference internal" href="#session-attributes"><span class="std std-ref">Session attributes</span></a>.</p>
 <p><strong>Set roles:</strong></p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">roles</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">role1Id</span><span class="p">,</span><span class="w"> </span><span class="n">role2Id</span><span class="w"> </span><span class="p">};</span>
 <span class="n">UA_Variant</span><span class="w"> </span><span class="n">v</span><span class="p">;</span>

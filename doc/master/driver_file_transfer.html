@@ -291,6 +291,18 @@ longer for larger trees.</p>
 </section>
 <section id="construction-and-parameters">
 <h2>Construction and Parameters<a class="headerlink" href="#construction-and-parameters" title="Link to this heading"></a></h2>
+<p>At first start the driver takes <a class="reference internal" href="server.html#server-node-ownership"><span class="std std-ref">ownership</span></a>
+of an existing application root and the matching file and directory Objects
+and Properties it manages. Removing a storage entry or freeing the driver
+deletes the corresponding nodes it still owns. Unrelated children survive.
+Stopping the driver keeps its nodes for restart.</p>
+<p>To serve nodes owned by the server or another driver, transfer the Object
+and its managed Properties to the file transfer driver before it starts.
+Transfer them back before freeing the driver to keep them. The driver
+detaches its Property callbacks and contexts when freed. It does not
+restore previous value sources. A detached Size reads as Bad_NotSupported.
+Object contexts remain untouched, including those set by constructors.
+Use <code class="docutils literal notranslate"><span class="pre">UA_Server_getNodeOwner</span></code> to identify the driver of a captured Object.</p>
 <p>Set <code class="docutils literal notranslate"><span class="pre">driver-&gt;params</span></code> before UA_Server_addDriver(). The driver reads them at
 every start; all keys are in namespace 0. A known key with another type than
 listed fails the start with Bad_InvalidArgument. Intervals are milliseconds.</p>
@@ -344,7 +356,7 @@ results only at debug level.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Description of the root Object. Fields left zero select the defaults. The</span>
 <span class="cm"> * description is only used during the construction. */</span>
 <span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">;</span><span class="w">          </span><span class="cm">/* Existing Object to reuse, or NodeId to create.</span>
+<span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">;</span><span class="w">          </span><span class="cm">/* Existing Object to manage, or NodeId to create.</span>
 <span class="cm">                               * Null creates a NodeId in namespace 1. */</span>
 <span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">parentNodeId</span><span class="p">;</span><span class="w">    </span><span class="cm">/* Default: Objects folder */</span>
 <span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">referenceTypeId</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Default: HasComponent */</span>
@@ -364,26 +376,25 @@ results only at debug level.</p>
 <span class="cm"> * Ambiguous or incompatible entries are rejected; unrelated nodes stay</span>
 <span class="cm"> * untouched.</span>
 <span class="cm"> *</span>
-<span class="cm"> * The bound Objects get the driver as context, also while it is stopped. A</span>
-<span class="cm"> * reused root is bound at the first start. Freeing the driver removes the</span>
-<span class="cm"> * nodes it created and restores the contexts of reused Objects and the values,</span>
-<span class="cm"> * sources and contexts of their Properties. Reused Objects stay when their</span>
-<span class="cm"> * storage entry disappears, but Delete and successful moves delete them like</span>
-<span class="cm"> * created ones. Before an Object is deleted, the context from its construction</span>
-<span class="cm"> * or reuse is restored for the lifecycle destructors of the application.</span>
-<span class="cm"> *</span>
 <span class="cm"> * While started, the drivers serve the standard Methods: the shared Method</span>
 <span class="cm"> * nodes of Namespace Zero and the copies that subtypes inherit. Other Methods</span>
 <span class="cm"> * of subtypes stay with the application, see</span>
-<span class="cm"> * UA_FileTransferDriver_getHandleInfo(). The drivers own these Method nodes:</span>
-<span class="cm"> * the first start replaces callbacks of the application, the last stop</span>
-<span class="cm"> * removes them. FileType and TemporaryFileTransferType Objects that the</span>
+<span class="cm"> * UA_FileTransferDriver_getHandleInfo(). The first driver to start installs</span>
+<span class="cm"> * and locks the shared Method callbacks. The last driver to stop removes</span>
+<span class="cm"> * callbacks it still owns and clears their callback lock. An application</span>
+<span class="cm"> * context and its lock are preserved across stop and restart on these Methods.</span>
+<span class="cm"> * FileType and TemporaryFileTransferType Objects that the</span>
 <span class="cm"> * application serves without a driver need Method nodes of their own.</span>
 <span class="cm"> *</span>
 <span class="cm"> * On success, the backend struct is copied and the driver owns its context. On</span>
-<span class="cm"> * failure, the created nodes are removed, *outDriver is NULL and the backend</span>
+<span class="cm"> * failure, *outDriver is NULL and the backend</span>
 <span class="cm"> * stays with the caller. outDriver is required; outNodeId is optional and</span>
 <span class="cm"> * receives an owned NodeId only on success.</span>
+<span class="cm"> *</span>
+<span class="cm"> * The constructor selects the root NodeId. The first start after registration</span>
+<span class="cm"> * creates the root or attaches to the existing Object. Creation errors are</span>
+<span class="cm"> * returned by start. The root NodeId can be used to configure the driver before</span>
+<span class="cm"> * the Object exists.</span>
 <span class="cm"> *</span>
 <span class="cm"> * Registering is a separate step. Before UA_Server_addDriver() succeeded, the</span>
 <span class="cm"> * caller frees the driver before deleting the server; afterwards, the server</span>
@@ -703,7 +714,7 @@ Bad_SessionClosed.</p></li>
 <span class="cm"> *        copied. The application retains ownership of options-&gt;context.</span>
 <span class="cm"> * @param description TemporaryFileTransferType Object configuration, or NULL</span>
 <span class="cm"> *        for the defaults. An existing Object of this type or a subtype can</span>
-<span class="cm"> *        be reused. The description is only used during this call.</span>
+<span class="cm"> *        be captured as described above. The description is used only during this call.</span>
 <span class="cm"> * @param outNodeId Optional output for the root NodeId. Written only on</span>
 <span class="cm"> *        success; release the returned copy with UA_NodeId_clear().</span>
 <span class="cm"> * @param outDriver Required output for the stopped driver. Set to NULL on</span>

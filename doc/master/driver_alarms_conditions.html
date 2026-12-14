@@ -116,6 +116,10 @@ update, trigger, and delete Conditions. Create the driver with
 UA_AlarmsConditionsDriver() and attach it to a server with
 UA_Server_addDriver(). Only one Alarms &amp; Conditions driver instance can be
 attached to a server.</p>
+<p>When you pass an unfinished Condition to <code class="docutils literal notranslate"><span class="pre">addConditionFinish</span></code>, the driver
+takes <a class="reference internal" href="server.html#server-node-ownership"><span class="std std-ref">ownership</span></a> of the Condition and the
+fields on which it installs callbacks. Freeing the driver deletes its
+Conditions, including unfinished ones.</p>
 <p>Locking: The driver has no lock of its own. Its method and write callbacks,
 and the application callbacks they call, run with the server lock held. The
 lock is recursive, so the callbacks can use the server API. The driver
@@ -205,6 +209,9 @@ transition is triggered.</p>
 <span class="cm">     * addConditionFinish() pair. It finishes the node, creates missing</span>
 <span class="cm">     * HasEventSource references, optionally exposes the condition below its</span>
 <span class="cm">     * source, and initializes the standard condition fields and callbacks.</span>
+<span class="cm">     * An application-supplied unfinished Condition and the fields on which</span>
+<span class="cm">     * the driver installs callbacks become driver-owned. Freeing the driver</span>
+<span class="cm">     * deletes its Conditions, including unfinished ones.</span>
 <span class="cm">     *</span>
 <span class="cm">     * @param driver The Alarms &amp; Conditions driver</span>
 <span class="cm">     * @param conditionId The unfinished Condition Object node</span>
