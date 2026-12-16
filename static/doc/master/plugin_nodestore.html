@@ -697,34 +697,30 @@ Nodestore backends.</p>
 <span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">iterate</span><span class="p">)(</span><span class="n">UA_Nodestore</span><span class="w"> </span><span class="o">*</span><span class="n">ns</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodestoreVisitor</span><span class="w"> </span><span class="n">visitor</span><span class="p">,</span>
 <span class="w">                    </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">visitorCtx</span><span class="p">);</span>
 
-<span class="w">    </span><span class="cm">/* Optional additional references for Browse and BrowseNext. Leave NULL</span>
-<span class="cm">     * to browse only the references stored on the node. The server returns</span>
-<span class="cm">     * those references first across all pages. Supply only additional ones.</span>
+<span class="w">    </span><span class="cm">/* Optional additional references for Browse and BrowseNext. Stored references</span>
+<span class="cm">     * are returned first. Supply only additional targets. Return one array-backed</span>
+<span class="cm">     * chunk per call, matching the resolved referenceTypes and direction. A</span>
+<span class="cm">     * kind may span chunks. Set targetNameHash as for stored references. The server</span>
+<span class="cm">     * resolves local targets for filtering and description fields. For remote</span>
+<span class="cm">     * targets only the ExpandedNodeId, type and direction are available.</span>
 <span class="cm">     *</span>
-<span class="cm">     * referenceTypes is the resolved set of requested types and subtypes.</span>
-<span class="cm">     * Apply the BrowseDescription's direction, nodeClassMask and resultMask,</span>
-<span class="cm">     * using the preferred locales in localeIds for display names.</span>
+<span class="cm">     * outKind is initialized with targets.array pointing to a caller-owned</span>
+<span class="cm">     * buffer of maxTargets entries (always positive). Keep this pointer and</span>
+<span class="cm">     * hasRefTree unchanged. Set referenceTypeIndex, isInverse and targetsSize.</span>
+<span class="cm">     * On success the caller owns each returned targetId and clears it with</span>
+<span class="cm">     * UA_NodePointer_clear.</span>
 <span class="cm">     *</span>
-<span class="cm">     * An empty continuationPoint starts enumeration. Return at most</span>
-<span class="cm">     * availableSlots references. If more remain, result-&gt;continuationPoint</span>
-<span class="cm">     * identifies the first unreturned match. Otherwise leave it empty.</span>
-<span class="cm">     * The server calls only with positive availableSlots. When node references</span>
-<span class="cm">     * exactly fill a page, the first call is deferred until BrowseNext.</span>
-<span class="cm">     *</span>
-<span class="cm">     * Each browse has its own token, including interleaved browses of the</span>
-<span class="cm">     * same node. Tokens must be self-contained so they can be discarded on</span>
-<span class="cm">     * release or session close. A stable table index can serve as a token.</span>
-<span class="cm">     * Return BADCONTINUATIONPOINTINVALID if a token can no longer be resumed.</span>
-<span class="cm">     *</span>
-<span class="cm">     * The server initializes result and takes ownership of its references</span>
-<span class="cm">     * and token. Report errors in result-&gt;statusCode. All inputs are borrowed</span>
-<span class="cm">     * for the duration of the call. */</span>
-<span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">browseReferences</span><span class="p">)(</span><span class="n">UA_Nodestore</span><span class="w"> </span><span class="o">*</span><span class="n">ns</span><span class="p">,</span>
-<span class="w">                             </span><span class="k">const</span><span class="w"> </span><span class="n">UA_BrowseDescription</span><span class="w"> </span><span class="o">*</span><span class="n">description</span><span class="p">,</span>
-<span class="w">                             </span><span class="k">const</span><span class="w"> </span><span class="n">UA_ReferenceTypeSet</span><span class="w"> </span><span class="o">*</span><span class="n">referenceTypes</span><span class="p">,</span>
-<span class="w">                             </span><span class="kt">size_t</span><span class="w"> </span><span class="n">localeIdsSize</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_LocaleId</span><span class="w"> </span><span class="o">*</span><span class="n">localeIds</span><span class="p">,</span>
-<span class="w">                             </span><span class="k">const</span><span class="w"> </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="o">*</span><span class="n">continuationPoint</span><span class="p">,</span>
-<span class="w">                             </span><span class="n">UA_UInt32</span><span class="w"> </span><span class="n">availableSlots</span><span class="p">,</span><span class="w"> </span><span class="n">UA_BrowseResult</span><span class="w"> </span><span class="o">*</span><span class="n">result</span><span class="p">);</span>
+<span class="cm">     * A zero Guid starts enumeration. Set it to the next position if more</span>
+<span class="cm">     * targets remain, otherwise to zero. An empty chunk must be final.</span>
+<span class="cm">     * Tokens must be independently discardable, including on session close.</span>
+<span class="cm">     * Return BADCONTINUATIONPOINTINVALID if a token cannot be resumed.</span>
+<span class="cm">     * On error clear partial output, set targetsSize to zero and reset the</span>
+<span class="cm">     * token. All inputs are borrowed for the duration of the call. */</span>
+<span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">getAdditionalReferences</span><span class="p">)(</span>
+<span class="w">        </span><span class="n">UA_Nodestore</span><span class="w"> </span><span class="o">*</span><span class="n">ns</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">nodeId</span><span class="p">,</span>
+<span class="w">        </span><span class="k">const</span><span class="w"> </span><span class="n">UA_ReferenceTypeSet</span><span class="w"> </span><span class="o">*</span><span class="n">referenceTypes</span><span class="p">,</span><span class="w"> </span><span class="n">UA_BrowseDirection</span><span class="w"> </span><span class="n">direction</span><span class="p">,</span>
+<span class="w">        </span><span class="n">UA_Guid</span><span class="w"> </span><span class="o">*</span><span class="n">continuationPoint</span><span class="p">,</span><span class="w"> </span><span class="kt">size_t</span><span class="w"> </span><span class="n">maxTargets</span><span class="p">,</span>
+<span class="w">        </span><span class="n">UA_NodeReferenceKind</span><span class="w"> </span><span class="o">*</span><span class="n">outKind</span><span class="p">);</span>
 <span class="p">};</span>
 
 <span class="cm">/* Attributes must be of a matching type (VariableAttributes, ObjectAttributes,</span>
