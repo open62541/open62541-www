@@ -2520,13 +2520,14 @@ objects.</p>
 </div>
 </section>
 <section id="role-based-access-control-rbac">
-<h2>Role-Based Access Control (RBAC)<a class="headerlink" href="#role-based-access-control-rbac" title="Link to this heading"></a></h2>
+<span id="server-rbac"></span><h2>Role-Based Access Control (RBAC)<a class="headerlink" href="#role-based-access-control-rbac" title="Link to this heading"></a></h2>
 <p>Role-Based Access Control implementation per OPC UA Part 18 v1.05.</p>
 <p><strong>WARNING</strong>: This feature is EXPERIMENTAL and NOT FOR PRODUCTION USE.
 The RBAC implementation is under active development and the API may change.
 Use only for testing and development purposes.</p>
 <p>RBAC allows fine-grained access control by assigning roles to sessions and
 defining permissions per role on individual nodes or entire namespaces.</p>
+<p>See <a class="reference internal" href="security/rbac.html#security-rbac"><span class="std std-ref">Role-Based Access Control</span></a> for the concepts and the default RolePermissions.</p>
 <section id="type-definitions">
 <h3>Type Definitions<a class="headerlink" href="#type-definitions" title="Link to this heading"></a></h3>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cp">#ifdef UA_ENABLE_RBAC</span>
@@ -2985,7 +2986,8 @@ belongs to one server at a time. The usual usage is:</p>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">auditingEnabled</span><span class="p">;</span>
 <span class="cp">#ifdef UA_ENABLE_AUDITING</span>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">auditWriteUpdateEnabled</span><span class="p">;</span><span class="w">  </span><span class="cm">/* Mind the runtime overhead */</span>
-<span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">auditMethodUpdateEnabled</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Synchronous calls only; mind the overhead */</span>
+<span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">auditMethodUpdateEnabled</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Synchronous calls only. Argument values</span>
+<span class="cm">                                          * are hidden by default. */</span>
 <span class="cp">#endif</span>
 
 <span class="w">    </span><span class="cm">/* Historical Access</span>
@@ -3053,8 +3055,10 @@ belongs to one server at a time. The usual usage is:</p>
 <span class="w">    </span><span class="kt">size_t</span><span class="w"> </span><span class="n">rolesSize</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_Role</span><span class="w"> </span><span class="o">*</span><span class="n">roles</span><span class="p">;</span>
 
-<span class="w">    </span><span class="cm">/* If true, all permissions are granted regardless of roles.</span>
-<span class="cm">     * WARNING: Effectively disables authorization. Use for testing only. */</span>
+<span class="w">    </span><span class="cm">/* If true, nodes without own or namespace-default RolePermissions grant</span>
+<span class="cm">     * all permissions regardless of roles. Defaults to true for backwards</span>
+<span class="cm">     * compatibility.</span>
+<span class="cm">     * WARNING: Disables authorization for unconfigured nodes. */</span>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">allPermissionsForAnonymous</span><span class="p">;</span>
 <span class="cp">#endif</span>
 <span class="p">};</span>

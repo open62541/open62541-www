@@ -2511,6 +2511,8 @@ objects.
                                 const UA_QualifiedName propertyName,
                                 UA_Variant *value);
    
+.. _server-rbac:
+
 Role-Based Access Control (RBAC)
 --------------------------------
 
@@ -2522,6 +2524,8 @@ Use only for testing and development purposes.
 
 RBAC allows fine-grained access control by assigning roles to sessions and
 defining permissions per role on individual nodes or entire namespaces.
+
+See :ref:`security-rbac` for the concepts and the default RolePermissions.
 
 Type Definitions
 ~~~~~~~~~~~~~~~~
@@ -2988,7 +2992,8 @@ The :ref:`tutorials` provide a good starting point for this.
        UA_Boolean auditingEnabled;
    #ifdef UA_ENABLE_AUDITING
        UA_Boolean auditWriteUpdateEnabled;  /* Mind the runtime overhead */
-       UA_Boolean auditMethodUpdateEnabled; /* Synchronous calls only; mind the overhead */
+       UA_Boolean auditMethodUpdateEnabled; /* Synchronous calls only. Argument values
+                                             * are hidden by default. */
    #endif
    
        /* Historical Access
@@ -3056,8 +3061,10 @@ The :ref:`tutorials` provide a good starting point for this.
        size_t rolesSize;
        UA_Role *roles;
    
-       /* If true, all permissions are granted regardless of roles.
-        * WARNING: Effectively disables authorization. Use for testing only. */
+       /* If true, nodes without own or namespace-default RolePermissions grant
+        * all permissions regardless of roles. Defaults to true for backwards
+        * compatibility.
+        * WARNING: Disables authorization for unconfigured nodes. */
        UA_Boolean allPermissionsForAnonymous;
    #endif
    };
