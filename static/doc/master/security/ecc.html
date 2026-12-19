@@ -170,12 +170,16 @@ across different curves.  RSA and ECC policies can coexist on the same
 server.  Each carries its own key pair.</p>
 <p>X.509 extensions to set when creating an ECC certificate:</p>
 <ul>
-<li><p><strong>Key Usage</strong> – <code class="docutils literal notranslate"><span class="pre">keyAgreement</span></code> is required (for ECDH key exchange).
-The recommended set for ECDSA curves is:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">digitalSignature</span><span class="p">,</span> <span class="n">nonRepudiation</span><span class="p">,</span> <span class="n">keyAgreement</span><span class="p">,</span> <span class="n">keyCertSign</span>
+<li><p><strong>Key Usage</strong> – ECC keys only sign. The key exchange uses ephemeral
+keys, not the key of the certificate (OPC UA Part 6, 6.8.1). Part 6,
+6.2.2 requires <code class="docutils literal notranslate"><span class="pre">digitalSignature</span></code>, and <code class="docutils literal notranslate"><span class="pre">keyCertSign</span></code> for
+self-signed certificates. It does not recommend other bits. The
+recommended set for all ECC curves is:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">digitalSignature</span><span class="p">,</span> <span class="n">keyCertSign</span>
 </pre></div>
 </div>
-<p>RSA certificates use <code class="docutils literal notranslate"><span class="pre">keyEncipherment</span></code> instead.</p>
+<p>RSA certificates use <code class="docutils literal notranslate"><span class="pre">nonRepudiation</span></code>, <code class="docutils literal notranslate"><span class="pre">keyEncipherment</span></code> and
+<code class="docutils literal notranslate"><span class="pre">dataEncipherment</span></code> in addition.</p>
 </li>
 <li><p><strong>SubjectAltName</strong> – must include at least <code class="docutils literal notranslate"><span class="pre">URI:&lt;ApplicationUri&gt;</span></code>
 and <code class="docutils literal notranslate"><span class="pre">DNS:&lt;hostname&gt;</span></code> (or <code class="docutils literal notranslate"><span class="pre">IP:...</span></code>).</p></li>
@@ -218,7 +222,7 @@ openssl<span class="w"> </span>req<span class="w"> </span>-new<span class="w"> <
 <span class="w">    </span>-subj<span class="w"> </span><span class="s2">"/C=DE/O=MyOrg/CN=OPC-UA-Server"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-addext<span class="w"> </span><span class="s2">"subjectAltName=URI:urn:my.app:server,DNS:localhost,IP:127.0.0.1"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-addext<span class="w"> </span><span class="s2">"basicConstraints=critical,CA:FALSE"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">    </span>-addext<span class="w"> </span><span class="s2">"keyUsage=critical,digitalSignature,nonRepudiation,keyAgreement"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>-addext<span class="w"> </span><span class="s2">"keyUsage=critical,digitalSignature,keyCertSign"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-addext<span class="w"> </span><span class="s2">"extendedKeyUsage=serverAuth,clientAuth"</span>
 openssl<span class="w"> </span>x509<span class="w">  </span>-in<span class="w">  </span>server_nistP256.cert.pem<span class="w"> </span>-outform<span class="w"> </span>DER<span class="w"> </span>-out<span class="w"> </span>server_nistP256.cert.der
 openssl<span class="w"> </span>pkey<span class="w">  </span>-in<span class="w">  </span>server_nistP256.key.pem<span class="w">  </span>-outform<span class="w"> </span>DER<span class="w"> </span>-out<span class="w"> </span>server_nistP256.key.der
@@ -233,7 +237,7 @@ openssl<span class="w"> </span>req<span class="w"> </span>-new<span class="w"> <
 <span class="w">    </span>-subj<span class="w"> </span><span class="s2">"/C=DE/O=MyOrg/CN=OPC-UA-Server"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-addext<span class="w"> </span><span class="s2">"subjectAltName=URI:urn:my.app:server,DNS:localhost,IP:127.0.0.1"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-addext<span class="w"> </span><span class="s2">"basicConstraints=critical,CA:FALSE"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">    </span>-addext<span class="w"> </span><span class="s2">"keyUsage=critical,digitalSignature,nonRepudiation,keyAgreement"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>-addext<span class="w"> </span><span class="s2">"keyUsage=critical,digitalSignature,keyCertSign"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>-addext<span class="w"> </span><span class="s2">"extendedKeyUsage=serverAuth,clientAuth"</span>
 openssl<span class="w"> </span>x509<span class="w"> </span>-in<span class="w">  </span>server_curve25519.cert.pem<span class="w"> </span>-outform<span class="w"> </span>DER<span class="w"> </span>-out<span class="w"> </span>server_curve25519.cert.der
 openssl<span class="w"> </span>pkey<span class="w"> </span>-in<span class="w">  </span>server_curve25519.key.pem<span class="w">  </span>-outform<span class="w"> </span>DER<span class="w"> </span>-out<span class="w"> </span>server_curve25519.key.der
