@@ -671,9 +671,15 @@ for all architectures.</p>
 <p>The <cite>openConnection</cite> callback is used to create both client and server
 sockets. A server socket listens and accepts incoming connections (creates an
 active connection). This is distinguished by the key-value parameters passed
-to <cite>openConnection</cite>. Note that a single call to <cite>openConnection</cite> for a server
-connection may actually create multiple connections (one per hostname /
-device).</p>
+to <cite>openConnection</cite>. A single call can create multiple server sockets.</p>
+<p>For each configured hostname, the POSIX connection manager attempts to
+listen on all resolved IPv4 and IPv6 addresses using the same port. With
+port 0, the operating system selects a port independently for each hostname.
+If the selected port is already in use on another address, up to five
+candidate ports are tried. Partial success is allowed. The connection
+manager keeps all listeners successfully established on the final port
+and reports success if at least one listener was opened across all
+configured hostnames.</p>
 <p>The <cite>connectionCallback</cite> of the server socket and <cite>context</cite> of the server
 socket is reused for each new connection. But the key-value parameters for
 the first callback are different between server and client connections.</p>
@@ -745,6 +751,14 @@ defined.</p>
 <h3>UDP Connection Manager<a class="headerlink" href="#udp-connection-manager" title="Link to this heading"></a></h3>
 <p>Manages UDP connections. This should be available for all architectures. The
 configuration parameters have to set before calling _start to take effect.</p>
+<p>For each configured hostname, the POSIX connection manager attempts to
+listen on all resolved IPv4 and IPv6 addresses using the same port. With
+port 0, the operating system selects a port independently for each hostname.
+If the selected port is already in use on another address, up to five
+candidate ports are tried. Partial success is allowed. The connection
+manager keeps all listeners successfully established on the final port
+and reports success if at least one listener was opened across all
+configured hostnames.</p>
 <p><strong>Configuration parameters for the ConnectionManager (set before start)</strong></p>
 <dl class="simple">
 <dt>0:recv-bufsize [uint32]</dt><dd><p>Size of the buffer that is statically allocated for receiving messages
