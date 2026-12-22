@@ -474,12 +474,33 @@ correctness of casting from <code class="docutils literal notranslate"><span cla
 <p>The callback receives the inputs supplied in the Call request. When a Method
 declares optional inputs, check inputSize before accessing them and apply
 the Method’s defaults for omitted trailing inputs.</p>
+<p>Custom nodestores that supply Methods directly can leave all signature
+fields zeroed. With inputArguments == NULL, Call reads InputArguments and
+OutputArguments as needed on each invocation. Property reads must return
+UA_Argument values synchronously. Call does not require head.constructed.
+With copyMethodsOnInstances, each copy freezes the signature read from
+the declaration at instantiation.</p>
+<p>For a frozen signature, preserve the arrays and counts when returning a
+Method, even for selective reads. Use UA_EMPTY_ARRAY_SENTINEL for zero
+inputs, including Methods with outputs only. For nonempty inputs, provide
+inputArgumentsSize entries in inputArgumentTypes. Individual entries may
+be NULL. Set requiredInputArgumentsSize to inputArgumentsSize unless
+trailing inputs are optional. Use UA_Node_copy and UA_Node_clear to
+manage the arrays.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_NodeHead</span><span class="w"> </span><span class="n">head</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">executable</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* Members specific to open62541 */</span>
 <span class="w">    </span><span class="n">UA_MethodCallback</span><span class="w"> </span><span class="n">method</span><span class="p">;</span>
+
+<span class="w">    </span><span class="cm">/* The Method owns all three arrays. The UA_DataType pointers are borrowed. */</span>
+<span class="w">    </span><span class="kt">size_t</span><span class="w"> </span><span class="n">inputArgumentsSize</span><span class="p">;</span>
+<span class="w">    </span><span class="n">UA_Argument</span><span class="w"> </span><span class="o">*</span><span class="n">inputArguments</span><span class="p">;</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">UA_DataType</span><span class="w"> </span><span class="o">**</span><span class="n">inputArgumentTypes</span><span class="p">;</span><span class="w"> </span><span class="cm">/* One entry per input, NULL if unresolved */</span>
+<span class="w">    </span><span class="kt">size_t</span><span class="w"> </span><span class="n">outputArgumentsSize</span><span class="p">;</span>
+<span class="w">    </span><span class="n">UA_Argument</span><span class="w"> </span><span class="o">*</span><span class="n">outputArguments</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">size_t</span><span class="w"> </span><span class="n">requiredInputArgumentsSize</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Number of required leading inputs */</span>
 <span class="p">}</span><span class="w"> </span><span class="n">UA_MethodNode</span><span class="p">;</span>
 </pre></div>
 </div>
@@ -699,8 +720,11 @@ Nodestore backends.</p>
 <span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">iterate</span><span class="p">)(</span><span class="n">UA_Nodestore</span><span class="w"> </span><span class="o">*</span><span class="n">ns</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodestoreVisitor</span><span class="w"> </span><span class="n">visitor</span><span class="p">,</span>
 <span class="w">                    </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">visitorCtx</span><span class="p">);</span>
 
-<span class="w">    </span><span class="cm">/* Optional additional references for Browse and BrowseNext. Stored references</span>
-<span class="cm">     * are returned first. Supply only additional targets. Return one array-backed</span>
+<span class="w">    </span><span class="cm">/* Additional references for Browse, BrowseNext, path translation and</span>
+<span class="cm">     * internal lookups (including method resolution and recursive browsing).</span>
+<span class="cm">     * Stored references are visited first. A single-target lookup can stop</span>
+<span class="cm">     * early, even before the first call. Nested lookups use independent tokens.</span>
+<span class="cm">     * Supply only additional targets. Return one array-backed</span>
 <span class="cm">     * chunk per call, matching the resolved referenceTypes and direction. A</span>
 <span class="cm">     * kind may span chunks. Set targetNameHash as for stored references. The server</span>
 <span class="cm">     * resolves local targets for filtering and description fields. For remote</span>
