@@ -53,10 +53,12 @@
 <li class="toctree-l1"><a class="reference internal" href="client.html">Client</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">PubSub</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="#pubsub-information-model-representation">PubSub Information Model Representation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#execution-sessions">Execution sessions</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#publisherid">PublisherId</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#pubsub-components">PubSub Components</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#global-pubsub-configuration">Global PubSub Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#pubsub-custom-state-machine">PubSub Custom State Machine</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#global-pubsub-configuration">Global PubSub Configuration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pubsub-component-metadata">PubSub Component Metadata</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#pubsubconnection">PubSubConnection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#publisheddataset">PublishedDataSet</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#datasetfield">DataSetField</a></li>
@@ -194,8 +196,38 @@ UA_ENABLE_PUBSUB_INFORMATIONMODEL option.</p>
 <p>When a session configures a mapping, it needs read access to the published
 source attribute or write access to an existing subscribed target. A method
 that creates a new target uses the session’s AddNodes permissions. Mappings
-remain active after the configuring session closes. Background PubSub
-processing uses the server’s admin session.</p>
+remain active after the configuring session closes.</p>
+</section>
+<section id="execution-sessions">
+<h2>Execution sessions<a class="headerlink" href="#execution-sessions" title="Link to this heading"></a></h2>
+<p>A component’s <code class="docutils literal notranslate"><span class="pre">sessionId</span></code> determines whose permissions apply to sampling,
+target writes and offset table computation. Manual publishing and packet
+injection use the same sessions as timer and transport callbacks.</p>
+<p>For each operation, the server starts at the component performing it and
+uses the first activated session it finds in this order.</p>
+<ol class="arabic simple">
+<li><p>DataSetWriter or DataSetReader</p></li>
+<li><p>Linked PublishedDataSet or SubscribedDataSet, if any</p></li>
+<li><p>WriterGroup or ReaderGroup</p></li>
+<li><p>PubSubConnection</p></li>
+</ol>
+<p><code class="docutils literal notranslate"><span class="pre">UA_NODEID_NULL</span></code> (the default) means inherit. The server skips unknown,
+inactive, closed and expired sessions. If none applies, it uses the session
+at the top of the stack when the operation began. For background work this
+is normally the admin session. An access denial never triggers fallback.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Closing or expiring a restricted session can leave background operations
+running with greater permissions, including admin rights. To prevent
+this, disable the affected components or assign a suitable long-lived
+session before the restricted session ends.</p>
+</div>
+<p>Management checks and <code class="docutils literal notranslate"><span class="pre">componentLifecycleCallback</span></code> use the caller’s
+session. Configuring a component does not assign that session. Authorize
+callers before letting them trigger operations that may run with greater
+permissions or return sampled data.</p>
+<p>For a long-lived session, use <code class="docutils literal notranslate"><span class="pre">UA_Server_createSession</span></code>. PubSub copies
+only the id. It neither keeps the session alive nor serializes the id.</p>
 </section>
 <section id="publisherid">
 <h2>PublisherId<a class="headerlink" href="#publisherid" title="Link to this heading"></a></h2>
@@ -302,33 +334,35 @@ the parent PubSubConnection becomes OPERATIONAL again.</p>
 <span class="nf">UA_Server_disableAllPubSubComponents</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
 </pre></div>
 </div>
-<p>The default implementation of the state machines manages resources via the
-configured EventLoop. Most notably these are connections (sockets) and timed
-callbacks. A <em>custom state machine</em> can be configured when these resources
-needto be managed outside of the EventLoop. An example are realtime-capable
-connections that should not end up in the same <code class="docutils literal notranslate"><span class="pre">select</span></code> syscall as the
-server TCP connections. Custom state machines are set in the configuration
-structure of the individual PubSubComponents. The custom state machine only
-needs to handle the state of its “local” PubSubComponent. The open62541
-implementation automatically triggers the child PubSubComponents after a
-state change.</p>
-<p>The following definitions are part of the configuration for all active
-PubSubComponents (not the dataset PubSubComponents).</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cp">#define UA_PUBSUBCOMPONENT_COMMON                                     \</span>
+</section>
+<section id="pubsub-custom-state-machine">
+<h2>PubSub Custom State Machine<a class="headerlink" href="#pubsub-custom-state-machine" title="Link to this heading"></a></h2>
+<p>Connections, groups, writers and readers share the configuration fields
+below. Leave customStateMachine NULL to use the default EventLoop resources.
+For example, a realtime application can supply its own state machine to
+manage sockets and periodic callbacks outside the server’s EventLoop.</p>
+<p>The callback receives the
+requested <code class="docutils literal notranslate"><span class="pre">targetState</span></code> and the current state in <code class="docutils literal notranslate"><span class="pre">*state</span></code>. Store the
+resulting state there. On failure, set it to Error and return a bad
+status code.
+Each state machine manages only its own component. The server notifies the
+application of state changes and then re-evaluates the children.</p>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="n">UA_StatusCode</span>
+<span class="p">(</span><span class="o">*</span><span class="n">UA_PubSubStateMachine</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">componentId</span><span class="p">,</span>
+<span class="w">                         </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">componentContext</span><span class="p">,</span><span class="w"> </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="o">*</span><span class="n">state</span><span class="p">,</span>
+<span class="w">                         </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="n">targetState</span><span class="p">);</span>
+
+<span class="cp">#define UA_PUBSUBCOMPONENT_COMMON                                     \</span>
 <span class="cp">    UA_String name; </span><span class="cm">/* For logging and in the information model */</span><span class="cp">    \</span>
 <span class="cp">    void *context;  </span><span class="cm">/* Custom pointer forwarded to callbacks */</span><span class="cp">       \</span>
+<span class="cp">    UA_NodeId sessionId; </span><span class="cm">/* Optional execution session */</span><span class="cp">             \</span>
 <span class="cp">    UA_Boolean enabled; </span><span class="cm">/* Component is auto-enabled at creation */</span><span class="cp">   \</span>
-<span class="cp">                                                                      \</span>
-<span class="cp">    </span><span class="cm">/* The custom state machine callback is optional (can be */</span><span class="cp">       \</span>
-<span class="cp">    </span><span class="cm">/* NULL). It gets called with a request to change the state to */</span><span class="cp"> \</span>
-<span class="cp">    </span><span class="cm">/* targetState. The state pointer has the old (and afterwards */</span><span class="cp">  \</span>
-<span class="cp">    </span><span class="cm">/* the new) state. When the state machine returns a bad */</span><span class="cp">        \</span>
-<span class="cp">    </span><span class="cm">/* statuscode, the state must be set to ERROR before. */</span><span class="cp">          \</span>
-<span class="cp">    UA_StatusCode (*customStateMachine)(UA_Server *server,            \</span>
-<span class="cp">                                        const UA_NodeId componentId,  \</span>
-<span class="cp">                                        void *componentContext,       \</span>
-<span class="cp">                                        UA_PubSubState *state,        \</span>
-<span class="cp">                                        UA_PubSubState targetState);  \</span>
+<span class="cp">    UA_PubSubStateMachine customStateMachine;</span>
+
+<span class="cm">/* Retained for applications declaring their own context and callback pair. */</span>
+<span class="cp">#define UA_PUBSUB_COMPONENT_CONTEXT                                   \</span>
+<span class="cp">    void *context;                                                    \</span>
+<span class="cp">    UA_PubSubStateMachine customStateMachine;</span>
 </pre></div>
 </div>
 </section>
@@ -337,14 +371,10 @@ PubSubComponents (not the dataset PubSubComponents).</p>
 <p>The following PubSub configuration structure is part of the server-config.
 It configures behavior that is valid for all PubSubComponents.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="cm">/* Notify the application when a new PubSubComponent is added or removed.</span>
-<span class="cm">     * That way it is possible to keep track of the changes from the methods in</span>
-<span class="cm">     * the information model.</span>
-<span class="cm">     *</span>
-<span class="cm">     * When the return StatusCode is not good, then adding/removing the</span>
-<span class="cm">     * component is aborted. When a component is added, it is possible to call</span>
-<span class="cm">     * the public API _getConfig and _updateConfig methods on it from within the</span>
-<span class="cm">     * lifecycle callback. */</span>
+<span class="w">    </span><span class="cm">/* Called in the caller's session when adding or removing a component,</span>
+<span class="cm">     * including via information model methods. Return any status other</span>
+<span class="cm">     * than UA_STATUSCODE_GOOD to abort. When adding a component, the callback</span>
+<span class="cm">     * can call _getConfig and _updateConfig to inspect or change the config. */</span>
 <span class="w">    </span><span class="n">UA_StatusCode</span>
 <span class="w">    </span><span class="p">(</span><span class="o">*</span><span class="n">componentLifecycleCallback</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">id</span><span class="p">,</span>
 <span class="w">                                  </span><span class="k">const</span><span class="w"> </span><span class="n">UA_PubSubComponentType</span><span class="w"> </span><span class="n">componentType</span><span class="p">,</span>
@@ -375,31 +405,9 @@ It configures behavior that is valid for all PubSubComponents.</p>
 </pre></div>
 </div>
 </section>
-<section id="pubsub-custom-state-machine">
-<h2>PubSub Custom State Machine<a class="headerlink" href="#pubsub-custom-state-machine" title="Link to this heading"></a></h2>
-<p>All PubSubComponents (Connection, Reader, ReaderGroup, …) have a two
-configuration items in common: A void context-pointer and a callback to
-override the default state machine with a custom implementation.</p>
-<p>When a custom state machine is set, then internally no sockets are opened and
-no periodic callbacks are registered. All “active behavior” has to be
-managed/configured entirely in the custom state machine.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* The custom state machine callback is optional (can be NULL). It gets called</span>
-<span class="cm"> * with a request to change the state targetState. The state pointer contains</span>
-<span class="cm"> * the old (and afterwards the new) state. The notification stateChangeCallback</span>
-<span class="cm"> * is called afterwards. When a bad statuscode is returned, the component must</span>
-<span class="cm"> * be set to an ERROR state. */</span>
-<span class="cp">#define UA_PUBSUB_COMPONENT_CONTEXT                                   \</span>
-<span class="cp">    void *context;                                                    \</span>
-<span class="cp">    UA_StatusCode (*customStateMachine)(UA_Server *server,            \</span>
-<span class="cp">                                        const UA_NodeId componentId,  \</span>
-<span class="cp">                                        void *componentContext,       \</span>
-<span class="cp">                                        UA_PubSubState *state,        \</span>
-<span class="cp">                                        UA_PubSubState targetState);  \</span>
-</pre></div>
-</div>
-<p>The following methods are used to retrieve the metadata of PubSubComponents.
-So gar they are implemented to operate only on the components with a state
-machine (connection, ReaderGroup, Reder, WriterGroup, Writer).</p>
+<section id="pubsub-component-metadata">
+<h2>PubSub Component Metadata<a class="headerlink" href="#pubsub-component-metadata" title="Link to this heading"></a></h2>
+<p>The following functions operate on connections, groups, readers and writers.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Get the component-type enum from the identifier */</span>
 <span class="n">UA_StatusCode</span>
 <span class="nf">UA_Server_getPubSubComponentType</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">componentId</span><span class="p">,</span>
@@ -535,6 +543,7 @@ functions to add new fields.</p>
 
 <span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">context</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Context Configuration (PublishedDataSet has no state</span>
 <span class="cm">                    * machine) */</span>
+<span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">sessionId</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Optional execution session */</span>
 <span class="p">}</span><span class="w"> </span><span class="n">UA_PublishedDataSetConfig</span><span class="p">;</span>
 
 <span class="kt">void</span>
@@ -843,6 +852,7 @@ AddressSpace.</p>
 
 <span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">context</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Context Configuration (SubscribedDataSet has no state</span>
 <span class="cm">                    * machine) */</span>
+<span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">sessionId</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Optional execution session */</span>
 <span class="p">}</span><span class="w"> </span><span class="n">UA_SubscribedDataSetConfig</span><span class="p">;</span>
 
 <span class="kt">void</span>
@@ -1030,6 +1040,10 @@ can be configured for a ReaderGroup.</p>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_updatePublishedDataSetConfig</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">id</span><span class="p">,</span>
 <span class="w">                                      </span><span class="k">const</span><span class="w"> </span><span class="n">UA_PublishedDataSetConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">);</span>
+
+<span class="cm">/* Disable the attached reader before updating. Changing only the session or</span>
+<span class="cm"> * context preserves reader-specific targets and history. Changing metadata</span>
+<span class="cm"> * or targets replaces the reader's mapping with the DataSet's mapping. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_updateSubscribedDataSetConfig</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">id</span><span class="p">,</span>
 <span class="w">                                       </span><span class="k">const</span><span class="w"> </span><span class="n">UA_SubscribedDataSetConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">);</span>
