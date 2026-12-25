@@ -132,9 +132,9 @@ the system preconfiguration and connection can be found in
 <span class="k">static</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">connectionIdent</span><span class="p">,</span><span class="w"> </span><span class="n">publishedDataSetIdent</span><span class="p">,</span><span class="w"> </span><span class="n">writerGroupIdent</span><span class="p">,</span>
 <span class="w">    </span><span class="n">dataSetWriterIdent</span><span class="p">;</span>
 
-<span class="k">static</span><span class="w"> </span><span class="kt">void</span>
+<span class="k">static</span><span class="w"> </span><span class="n">UA_StatusCode</span>
 <span class="nf">addPubSubConnection</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_String</span><span class="w"> </span><span class="o">*</span><span class="n">transportProfile</span><span class="p">,</span>
-<span class="w">                    </span><span class="n">UA_NetworkAddressUrlDataType</span><span class="w"> </span><span class="o">*</span><span class="n">networkAddressUrl</span><span class="p">){</span>
+<span class="w">                    </span><span class="n">UA_NetworkAddressUrlDataType</span><span class="w"> </span><span class="o">*</span><span class="n">networkAddressUrl</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="cm">/* Details about the connection configuration and handling are located</span>
 <span class="cm">     * in the pubsub connection tutorial */</span>
 <span class="w">    </span><span class="n">UA_PubSubConnectionConfig</span><span class="w"> </span><span class="n">connectionConfig</span><span class="p">;</span>
@@ -147,7 +147,7 @@ the system preconfiguration and connection can be found in
 <span class="cm">     * the publisher on Subscriber side */</span>
 <span class="w">    </span><span class="n">connectionConfig</span><span class="p">.</span><span class="n">publisherId</span><span class="p">.</span><span class="n">idType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_PUBLISHERIDTYPE_UINT16</span><span class="p">;</span>
 <span class="w">    </span><span class="n">connectionConfig</span><span class="p">.</span><span class="n">publisherId</span><span class="p">.</span><span class="n">id</span><span class="p">.</span><span class="n">uint16</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2234</span><span class="p">;</span>
-<span class="w">    </span><span class="n">UA_Server_addPubSubConnection</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">connectionConfig</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">connectionIdent</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">UA_Server_addPubSubConnection</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">connectionConfig</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">connectionIdent</span><span class="p">);</span>
 <span class="p">}</span>
 </pre></div>
 </div>
@@ -156,7 +156,7 @@ the system preconfiguration and connection can be found in
 can exist alone. The PDS contains the collection of the published fields. All
 other PubSub elements are directly or indirectly linked with the PDS or
 connection.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="kt">void</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="n">UA_StatusCode</span>
 <span class="nf">addPublishedDataSet</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="cm">/* The PublishedDataSetConfig contains all necessary public</span>
 <span class="cm">    * information for the creation of a new PublishedDataSet */</span>
@@ -164,17 +164,17 @@ connection.</p>
 <span class="w">    </span><span class="n">memset</span><span class="p">(</span><span class="o">&amp;</span><span class="n">publishedDataSetConfig</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">UA_PublishedDataSetConfig</span><span class="p">));</span>
 <span class="w">    </span><span class="n">publishedDataSetConfig</span><span class="p">.</span><span class="n">publishedDataSetType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_PUBSUB_DATASET_PUBLISHEDITEMS</span><span class="p">;</span>
 <span class="w">    </span><span class="n">publishedDataSetConfig</span><span class="p">.</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_STRING</span><span class="p">(</span><span class="s">"Demo PDS"</span><span class="p">);</span>
-<span class="w">    </span><span class="n">UA_Server_addPublishedDataSet</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">publishedDataSetConfig</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">publishedDataSetIdent</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">UA_Server_addPublishedDataSet</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">publishedDataSetConfig</span><span class="p">,</span>
+<span class="w">                                         </span><span class="o">&amp;</span><span class="n">publishedDataSetIdent</span><span class="p">).</span><span class="n">addResult</span><span class="p">;</span>
 <span class="p">}</span>
 </pre></div>
 </div>
 <p><strong>DataSetField handling</strong></p>
 <p>The DataSetField (DSF) is part of the PDS and describes exactly one published
 field.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="kt">void</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="n">UA_StatusCode</span>
 <span class="nf">addDataSetField</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="cm">/* Add a field to the previous created PublishedDataSet */</span>
-<span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dataSetFieldIdent</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_DataSetFieldConfig</span><span class="w"> </span><span class="n">dataSetFieldConfig</span><span class="p">;</span>
 <span class="w">    </span><span class="n">memset</span><span class="p">(</span><span class="o">&amp;</span><span class="n">dataSetFieldConfig</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">UA_DataSetFieldConfig</span><span class="p">));</span>
 <span class="w">    </span><span class="n">dataSetFieldConfig</span><span class="p">.</span><span class="n">dataSetFieldType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_PUBSUB_DATASETFIELD_VARIABLE</span><span class="p">;</span>
@@ -183,21 +183,22 @@ field.</p>
 <span class="w">    </span><span class="n">dataSetFieldConfig</span><span class="p">.</span><span class="n">field</span><span class="p">.</span><span class="n">variable</span><span class="p">.</span><span class="n">publishParameters</span><span class="p">.</span><span class="n">publishedVariable</span><span class="w"> </span><span class="o">=</span>
 <span class="w">        </span><span class="n">UA_NS0ID</span><span class="p">(</span><span class="n">SERVER_SERVERSTATUS_CURRENTTIME</span><span class="p">);</span>
 <span class="w">    </span><span class="n">dataSetFieldConfig</span><span class="p">.</span><span class="n">field</span><span class="p">.</span><span class="n">variable</span><span class="p">.</span><span class="n">publishParameters</span><span class="p">.</span><span class="n">attributeId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_ATTRIBUTEID_VALUE</span><span class="p">;</span>
-<span class="w">    </span><span class="n">UA_Server_addDataSetField</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">publishedDataSetIdent</span><span class="p">,</span>
-<span class="w">                              </span><span class="o">&amp;</span><span class="n">dataSetFieldConfig</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">dataSetFieldIdent</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">UA_Server_addDataSetField</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">publishedDataSetIdent</span><span class="p">,</span>
+<span class="w">                                      </span><span class="o">&amp;</span><span class="n">dataSetFieldConfig</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">).</span><span class="n">result</span><span class="p">;</span>
 <span class="p">}</span>
 </pre></div>
 </div>
 <p><strong>WriterGroup handling</strong></p>
 <p>The WriterGroup (WG) is part of the connection and contains the primary
 configuration parameters for the message creation.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="kt">void</span>
-<span class="nf">addWriterGroup</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="n">UA_StatusCode</span>
+<span class="nf">addWriterGroup</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">sessionId</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="cm">/* Now we create a new WriterGroupConfig and add the group to the existing</span>
 <span class="cm">     * PubSubConnection. */</span>
 <span class="w">    </span><span class="n">UA_WriterGroupConfig</span><span class="w"> </span><span class="n">writerGroupConfig</span><span class="p">;</span>
 <span class="w">    </span><span class="n">memset</span><span class="p">(</span><span class="o">&amp;</span><span class="n">writerGroupConfig</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">UA_WriterGroupConfig</span><span class="p">));</span>
 <span class="w">    </span><span class="n">writerGroupConfig</span><span class="p">.</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_STRING</span><span class="p">(</span><span class="s">"Demo WriterGroup"</span><span class="p">);</span>
+<span class="w">    </span><span class="n">writerGroupConfig</span><span class="p">.</span><span class="n">sessionId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sessionId</span><span class="p">;</span>
 <span class="w">    </span><span class="n">writerGroupConfig</span><span class="p">.</span><span class="n">publishingInterval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">100</span><span class="p">;</span>
 <span class="w">    </span><span class="n">writerGroupConfig</span><span class="p">.</span><span class="n">writerGroupId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">100</span><span class="p">;</span>
 <span class="w">    </span><span class="n">writerGroupConfig</span><span class="p">.</span><span class="n">encodingMimeType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_PUBSUB_ENCODING_UADP</span><span class="p">;</span>
@@ -220,7 +221,8 @@ configuration parameters for the message creation.</p>
 <span class="w">    </span><span class="n">UA_ExtensionObject_setValue</span><span class="p">(</span><span class="o">&amp;</span><span class="n">writerGroupConfig</span><span class="p">.</span><span class="n">messageSettings</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">writerGroupMessage</span><span class="p">,</span>
 <span class="w">                                </span><span class="o">&amp;</span><span class="n">UA_TYPES</span><span class="p">[</span><span class="n">UA_TYPES_UADPWRITERGROUPMESSAGEDATATYPE</span><span class="p">]);</span>
 
-<span class="w">    </span><span class="n">UA_Server_addWriterGroup</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">connectionIdent</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">writerGroupConfig</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">writerGroupIdent</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">UA_Server_addWriterGroup</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">connectionIdent</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">writerGroupConfig</span><span class="p">,</span>
+<span class="w">                                    </span><span class="o">&amp;</span><span class="n">writerGroupIdent</span><span class="p">);</span>
 <span class="p">}</span>
 </pre></div>
 </div>
@@ -228,55 +230,76 @@ configuration parameters for the message creation.</p>
 <p>A DataSetWriter (DSW) is the glue between the WG and the PDS. The DSW is
 linked to exactly one PDS and contains additional information for the
 message generation.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="kt">void</span>
-<span class="nf">addDataSetWriter</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="cm">/* We need now a DataSetWriter within the WriterGroup. This means we must</span>
-<span class="cm">     * create a new DataSetWriterConfig and add call the addWriterGroup function. */</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="n">UA_StatusCode</span>
+<span class="nf">addDataSetWriter</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">sessionId</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_DataSetWriterConfig</span><span class="w"> </span><span class="n">dataSetWriterConfig</span><span class="p">;</span>
 <span class="w">    </span><span class="n">memset</span><span class="p">(</span><span class="o">&amp;</span><span class="n">dataSetWriterConfig</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">UA_DataSetWriterConfig</span><span class="p">));</span>
 <span class="w">    </span><span class="n">dataSetWriterConfig</span><span class="p">.</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_STRING</span><span class="p">(</span><span class="s">"Demo DataSetWriter"</span><span class="p">);</span>
 <span class="w">    </span><span class="n">dataSetWriterConfig</span><span class="p">.</span><span class="n">dataSetWriterId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">62541</span><span class="p">;</span>
+<span class="w">    </span><span class="n">dataSetWriterConfig</span><span class="p">.</span><span class="n">sessionId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sessionId</span><span class="p">;</span>
 <span class="w">    </span><span class="n">dataSetWriterConfig</span><span class="p">.</span><span class="n">keyFrameCount</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">10</span><span class="p">;</span>
-<span class="w">    </span><span class="n">UA_Server_addDataSetWriter</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">writerGroupIdent</span><span class="p">,</span><span class="w"> </span><span class="n">publishedDataSetIdent</span><span class="p">,</span>
-<span class="w">                               </span><span class="o">&amp;</span><span class="n">dataSetWriterConfig</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">dataSetWriterIdent</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">UA_Server_addDataSetWriter</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">writerGroupIdent</span><span class="p">,</span><span class="w"> </span><span class="n">publishedDataSetIdent</span><span class="p">,</span>
+<span class="w">                                      </span><span class="o">&amp;</span><span class="n">dataSetWriterConfig</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">dataSetWriterIdent</span><span class="p">);</span>
 <span class="p">}</span>
 </pre></div>
 </div>
-<p>That’s it! You’re now publishing the selected fields. Open a packet
-inspection tool of trust e.g. wireshark and take a look on the outgoing
-packages. The following graphic figures out the packages created by this
-tutorial.</p>
-<figure class="align-default" style="width: 100%">
-<img alt="OPC UA PubSub communication in wireshark" src="_images/ua-wireshark-pubsub.png" />
-</figure>
-<p>The open62541 subscriber API will be released later. If you want to process
-the datagrams, take a look on the <code class="docutils literal notranslate"><span class="pre">ua_pubsub_networkmessage_binary.c</span></code>
-which already contains the decoding code for UADP messages.</p>
-<p>It follows the main server code, making use of the above definitions.</p>
+<p><strong>Choosing the execution session</strong></p>
+<p>The writer below inherits the WriterGroup’s local session because the
+writer and its PublishedDataSet both leave <code class="docutils literal notranslate"><span class="pre">sessionId</span></code> null. To override
+the group for this writer alone, replace the writer creation step
+as follows:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">if</span><span class="p">(</span><span class="n">retval</span> <span class="o">==</span> <span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span> <span class="p">{</span>
+    <span class="n">UA_NodeId</span> <span class="n">writerSession</span><span class="p">;</span>
+    <span class="n">retval</span> <span class="o">=</span> <span class="n">UA_Server_createSession</span><span class="p">(</span><span class="n">server</span><span class="p">,</span> <span class="n">NULL</span><span class="p">,</span> <span class="n">NULL</span><span class="p">,</span> <span class="o">&amp;</span><span class="n">writerSession</span><span class="p">);</span>
+    <span class="k">if</span><span class="p">(</span><span class="n">retval</span> <span class="o">==</span> <span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+        <span class="n">retval</span> <span class="o">=</span> <span class="n">addDataSetWriter</span><span class="p">(</span><span class="n">server</span><span class="p">,</span> <span class="n">writerSession</span><span class="p">);</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>PubSub copies the id. Keep the session alive while the writer needs its
+permissions. Here server shutdown closes it after stopping PubSub. To
+retire it earlier, disable or reassign the components first, then call
+<code class="docutils literal notranslate"><span class="pre">UA_Server_closeSession(server,</span> <span class="pre">&amp;groupSession)</span></code>. Closing a session alone
+lets the components inherit another session on their next operation.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="kt">int</span>
 <span class="nf">run</span><span class="p">(</span><span class="n">UA_String</span><span class="w"> </span><span class="o">*</span><span class="n">transportProfile</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NetworkAddressUrlDataType</span><span class="w"> </span><span class="o">*</span><span class="n">networkAddressUrl</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="cm">/* Create a server */</span>
 <span class="w">    </span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_new</span><span class="p">();</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="o">!</span><span class="n">server</span><span class="p">)</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">EXIT_FAILURE</span><span class="p">;</span>
 
-<span class="w">    </span><span class="cm">/* Add the PubSub components. They are initially disabled */</span>
-<span class="w">    </span><span class="n">addPubSubConnection</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">transportProfile</span><span class="p">,</span><span class="w"> </span><span class="n">networkAddressUrl</span><span class="p">);</span>
-<span class="w">    </span><span class="n">addPublishedDataSet</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
-<span class="w">    </span><span class="n">addDataSetField</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
-<span class="w">    </span><span class="n">addWriterGroup</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
-<span class="w">    </span><span class="n">addDataSetWriter</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">    </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">groupSession</span><span class="p">;</span>
+<span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_createSession</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">groupSession</span><span class="p">);</span>
 
-<span class="w">    </span><span class="cm">/* Enable the PubSubComponents */</span>
-<span class="w">    </span><span class="n">UA_Server_enableAllPubSubComponents</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">    </span><span class="cm">/* Add the initially disabled components in dependency order. */</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">retval</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">addPubSubConnection</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">transportProfile</span><span class="p">,</span><span class="w"> </span><span class="n">networkAddressUrl</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">retval</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">addPublishedDataSet</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">retval</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">addDataSetField</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">retval</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">addWriterGroup</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">groupSession</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">retval</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">addDataSetWriter</span><span class="p">(</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NODEID_NULL</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">retval</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_enableAllPubSubComponents</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">retval</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_runUntilInterrupt</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
 
-<span class="w">    </span><span class="cm">/* Run the server */</span>
-<span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">retval</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UA_Server_runUntilInterrupt</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
-
-<span class="w">    </span><span class="cm">/* Delete the server */</span>
+<span class="w">    </span><span class="k">if</span><span class="p">(</span><span class="n">retval</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="p">)</span>
+<span class="w">        </span><span class="n">fprintf</span><span class="p">(</span><span class="n">stderr</span><span class="p">,</span><span class="w"> </span><span class="s">"Publisher failed: %s</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">UA_StatusCode_name</span><span class="p">(</span><span class="n">retval</span><span class="p">));</span>
 <span class="w">    </span><span class="n">UA_Server_delete</span><span class="p">(</span><span class="n">server</span><span class="p">);</span>
 <span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">retval</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">UA_STATUSCODE_GOOD</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">EXIT_SUCCESS</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="n">EXIT_FAILURE</span><span class="p">;</span>
 <span class="p">}</span>
-
-<span class="k">static</span><span class="w"> </span><span class="kt">void</span>
+</pre></div>
+</div>
+<p>Inspect the outgoing UADP messages in Wireshark. The execution session
+controls local data access. Its id is never sent on the wire.</p>
+<figure class="align-default" style="width: 100%">
+<img alt="OPC UA PubSub communication in Wireshark" src="_images/ua-wireshark-pubsub.png" />
+</figure>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">static</span><span class="w"> </span><span class="kt">void</span>
 <span class="nf">usage</span><span class="p">(</span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="n">progname</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"usage: %s &lt;uri&gt; [device]</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">progname</span><span class="p">);</span>
 <span class="p">}</span>

@@ -222,6 +222,10 @@ running with greater permissions, including admin rights. To prevent
 this, disable the affected components or assign a suitable long-lived
 session before the restricted session ends.</p>
 </div>
+<p>Each component resolves its own session on every state change, including
+explicit enable and disable. Both state callbacks, the state machine and
+any writes of status or fallback values use that session. Changes to
+<code class="docutils literal notranslate"><span class="pre">sessionId</span></code> take effect on the next lookup.</p>
 <p>Management checks and <code class="docutils literal notranslate"><span class="pre">componentLifecycleCallback</span></code> use the caller’s
 session. Configuring a component does not assign that session. Authorize
 callers before letting them trigger operations that may run with greater
@@ -341,7 +345,7 @@ the parent PubSubConnection becomes OPERATIONAL again.</p>
 below. Leave customStateMachine NULL to use the default EventLoop resources.
 For example, a realtime application can supply its own state machine to
 manage sockets and periodic callbacks outside the server’s EventLoop.</p>
-<p>The callback receives the
+<p>The callback runs in the component’s execution session. It receives the
 requested <code class="docutils literal notranslate"><span class="pre">targetState</span></code> and the current state in <code class="docutils literal notranslate"><span class="pre">*state</span></code>. Store the
 resulting state there. On failure, set it to Error and return a bad
 status code.
@@ -380,15 +384,15 @@ It configures behavior that is valid for all PubSubComponents.</p>
 <span class="w">                                  </span><span class="k">const</span><span class="w"> </span><span class="n">UA_PubSubComponentType</span><span class="w"> </span><span class="n">componentType</span><span class="p">,</span>
 <span class="w">                                  </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">remove</span><span class="p">);</span>
 
-<span class="w">    </span><span class="cm">/* The callback is executed first thing in the state machine. The component</span>
-<span class="cm">     * config can be modified from within the beforeStateChangeCallback if the</span>
-<span class="cm">     * component is not enabled. Also the TargetState can be changed. For</span>
-<span class="cm">     * example to prevent a component that is not ready from getting enabled. */</span>
+<span class="w">    </span><span class="cm">/* Called in the component's execution session before the state machine</span>
+<span class="cm">     * runs. Change *targetState to redirect the transition, for example to</span>
+<span class="cm">     * prevent enabling a component that is not ready. The callback can also</span>
+<span class="cm">     * update the configuration of a disabled component. */</span>
 <span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">beforeStateChangeCallback</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">id</span><span class="p">,</span>
 <span class="w">                                      </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="o">*</span><span class="n">targetState</span><span class="p">);</span>
 
-<span class="w">    </span><span class="cm">/* Callback to notify the application about PubSub component state changes.</span>
-<span class="cm">     * The status code provides additional information. */</span>
+<span class="w">    </span><span class="cm">/* Called in the same execution session if the component changed state.</span>
+<span class="cm">     * The status code gives the reason for the change. */</span>
 <span class="w">    </span><span class="kt">void</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">stateChangeCallback</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">id</span><span class="p">,</span>
 <span class="w">                                </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="n">state</span><span class="p">,</span><span class="w"> </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">status</span><span class="p">);</span>
 
