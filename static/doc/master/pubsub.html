@@ -65,8 +65,15 @@
 <li class="toctree-l2"><a class="reference internal" href="#writergroup">WriterGroup</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#datasetwriter">DataSetWriter</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#subscribeddataset">SubscribedDataSet</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#datasetreader">DataSetReader</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#readergroup">ReaderGroup</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#datasetreader">DataSetReader</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#reader-states">Reader States</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#senders-and-sequence-numbers">Senders and Sequence Numbers</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#readergroup">ReaderGroup</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#readergroup-states">ReaderGroup States</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="#securitygroup">SecurityGroup</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#offset-table">Offset Table</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#pubsub-networkmessage">PubSub NetworkMessage</a><ul>
@@ -313,9 +320,8 @@ OPERATIONAL”. The state machine triggers internally to automatically reach
 the OPERATIONAL state when the external conditions allow it. The
 PREOPERATIONAL state indicates that necessary measures to become OPERATIONAL
 have been taken, but the OPERATIONAL state has not yet been achieved. For
-example, a ReaderGroup becomes OPERATIONAL on the first compatible key
-frame for any enabled DataSetReader. Each reader waits for its own key
-frame before starting receive monitoring. A heartbeat is a key frame
+example, a group with message security waits for its first security key and
+a DataSetReader waits for a compatible key frame. A heartbeat is a key frame
 for a reader with no fields and no targets.</p>
 <p>Notably, the state machines of the PubSubComponents are cascading. That is,
 the state depends on the state of the parent component. For example, an
@@ -894,6 +900,41 @@ of interest sent by the Publisher. DataSetReaders represent
 the configuration necessary to receive and process DataSetMessages
 on the Subscriber side. DataSetReader must be linked with a
 SubscribedDataSet and be contained within a ReaderGroup.</p>
+<section id="reader-states">
+<h3>Reader States<a class="headerlink" href="#reader-states" title="Link to this heading"></a></h3>
+<p>A DataSetReader is either disabled (<code class="docutils literal notranslate"><span class="pre">Disabled</span></code>, <code class="docutils literal notranslate"><span class="pre">Error</span></code>) or enabled
+(<code class="docutils literal notranslate"><span class="pre">Paused</span></code>, <code class="docutils literal notranslate"><span class="pre">PreOperational</span></code>, <code class="docutils literal notranslate"><span class="pre">Operational</span></code>). A disabled reader starts
+again only when it is explicitly enabled. An enabled reader moves between
+its three states on its own. It is <code class="docutils literal notranslate"><span class="pre">Paused</span></code> while its ReaderGroup is not
+running, for example because the connection is down. While the group is
+running, the reader waits in <code class="docutils literal notranslate"><span class="pre">PreOperational</span></code> for a compatible key frame
+and then becomes <code class="docutils literal notranslate"><span class="pre">Operational</span></code>. If it receives no new message within the
+receive timeout, it returns to <code class="docutils literal notranslate"><span class="pre">PreOperational</span></code> with the reason
+<code class="docutils literal notranslate"><span class="pre">BadTimeout</span></code>. The receive timeout only runs while the reader is
+<code class="docutils literal notranslate"><span class="pre">Operational</span></code>. A reader that never receives a key frame stays in
+<code class="docutils literal notranslate"><span class="pre">PreOperational</span></code>. Only a failure of the reader itself leads to <code class="docutils literal notranslate"><span class="pre">Error</span></code>.</p>
+<p>Whenever the reader is disabled, pauses, fails or returns to
+<code class="docutils literal notranslate"><span class="pre">PreOperational</span></code>, each target variable is updated once according to its
+<code class="docutils literal notranslate"><span class="pre">overrideValueHandling</span></code>: it keeps the last usable value with an uncertain
+status, takes the configured override value, or has no value and a bad
+status. A target with a <code class="docutils literal notranslate"><span class="pre">writeIndexRange</span></code> keeps its value in the last case,
+as the bad status applies to the complete variable. The reader also forgets
+all senders and needs a new key frame to become <code class="docutils literal notranslate"><span class="pre">Operational</span></code> again.</p>
+</section>
+<section id="senders-and-sequence-numbers">
+<h3>Senders and Sequence Numbers<a class="headerlink" href="#senders-and-sequence-numbers" title="Link to this heading"></a></h3>
+<p>A reader with a configured publisher id accepts messages from that publisher
+and messages without a publisher id. Otherwise it accepts messages from
+every publisher. Each sender, identified by publisher, group and writer id,
+is checked separately. Older messages and duplicates are ignored and do not
+count towards the receive timeout. After a gap, delta frames are not applied
+until the next key frame, but they still show that the sender is alive.</p>
+<p>A sender without a new message within the receive timeout is forgotten. This
+is how a restarted publisher is accepted again, even while other senders
+keep the reader <code class="docutils literal notranslate"><span class="pre">Operational</span></code>. Without a receive timeout, the reader has
+to be disabled and enabled. Groups with message security additionally need a
+new key, because their replay protection rejects lower numbers for the
+current one.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_PUBSUBCOMPONENT_COMMON</span>
 <span class="w">    </span><span class="n">UA_PublisherId</span><span class="w"> </span><span class="n">publisherId</span><span class="p">;</span>
@@ -904,19 +945,8 @@ SubscribedDataSet and be contained within a ReaderGroup.</p>
 <span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">dataSetWriterId</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_DataSetMetaDataType</span><span class="w"> </span><span class="n">dataSetMetaData</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_DataSetFieldContentMask</span><span class="w"> </span><span class="n">dataSetFieldContentMask</span><span class="p">;</span>
-<span class="w">    </span><span class="cm">/* The maximum interval (in milliseconds) between two accepted messages.</span>
-<span class="cm">     * After that, the reader enters Error with BadTimeout. No timeout is</span>
-<span class="cm">     * configured if &lt;= 0.0.</span>
-<span class="cm">     *</span>
-<span class="cm">     * Messages with old sequence numbers are discarded and do not reset the</span>
-<span class="cm">     * timeout. A publisher that restarts with lower numbers therefore leads to</span>
-<span class="cm">     * Error. The reader never leaves Error on its own. Enabling it again</span>
-<span class="cm">     * discards the sequence history and waits for a new key frame. Groups with</span>
-<span class="cm">     * message security additionally need a new key, as their replay protection</span>
-<span class="cm">     * rejects lower numbers for the current one.</span>
-<span class="cm">     *</span>
-<span class="cm">     * Without a timeout, the reader stays Operational while it discards the</span>
-<span class="cm">     * messages, and only the log shows the reason. */</span>
+<span class="w">    </span><span class="cm">/* The maximum interval (in milliseconds) between two new messages.</span>
+<span class="cm">     * No timeout if &lt;= 0.0. See the reader states above. */</span>
 <span class="w">    </span><span class="n">UA_Double</span><span class="w"> </span><span class="n">messageReceiveTimeout</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_UInt32</span><span class="w"> </span><span class="n">keyFrameCount</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Maximum key-frame period. A value &lt;= 1</span>
 <span class="cm">                              * accepts key frames only. */</span>
@@ -977,6 +1007,18 @@ SubscribedDataSet and be contained within a ReaderGroup.</p>
 <span class="w">    </span><span class="kt">size_t</span><span class="w"> </span><span class="n">targetVariablesSize</span><span class="p">,</span>
 <span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">UA_FieldTargetDataType</span><span class="w"> </span><span class="o">*</span><span class="n">targetVariables</span><span class="p">);</span>
 
+<span class="cm">/* Update all target variables according to their overrideValueHandling, in the</span>
+<span class="cm"> * execution session of the reader. The status has to be Bad. It applies to</span>
+<span class="cm"> * targets that have neither an override value nor keep the last usable value.</span>
+<span class="cm"> * All targets are attempted. Returns an error if one of them failed.</span>
+<span class="cm"> *</span>
+<span class="cm"> * The built-in state machine does this on its own. A custom state machine can</span>
+<span class="cm"> * call this function from its callback. It does not change the state of the</span>
+<span class="cm"> * reader. */</span>
+<span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
+<span class="n">UA_Server_updateDataSetReaderTargetValues</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dsrId</span><span class="p">,</span>
+<span class="w">                                          </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">badStatus</span><span class="p">);</span>
+
 <span class="cm">/* Legacy API */</span>
 <span class="cp">#define UA_Server_DataSetReader_getConfig(server, dsrId, config) \</span>
 <span class="cp">    UA_Server_getDataSetReaderConfig(server, dsrId, config)</span>
@@ -988,6 +1030,7 @@ SubscribedDataSet and be contained within a ReaderGroup.</p>
 </pre></div>
 </div>
 </section>
+</section>
 <section id="readergroup">
 <h2>ReaderGroup<a class="headerlink" href="#readergroup" title="Link to this heading"></a></h2>
 <p>ReaderGroups contain a list of DataSetReaders. All ReaderGroups are
@@ -996,6 +1039,16 @@ is removed. All network message related filters are only available in the
 DataSetReader.</p>
 <p>The RT-levels go along with different requirements. The below listed levels
 can be configured for a ReaderGroup.</p>
+<section id="readergroup-states">
+<h3>ReaderGroup States<a class="headerlink" href="#readergroup-states" title="Link to this heading"></a></h3>
+<p>A disabled ReaderGroup is in <code class="docutils literal notranslate"><span class="pre">Disabled</span></code> or <code class="docutils literal notranslate"><span class="pre">Error</span></code>. It starts again only
+when it is explicitly enabled. An enabled group is in one of three states
+and moves between them on its own. In <code class="docutils literal notranslate"><span class="pre">Paused</span></code>, its PubSubConnection is
+not running. In <code class="docutils literal notranslate"><span class="pre">PreOperational</span></code>, the group has message security
+configured and waits for its first security key. In <code class="docutils literal notranslate"><span class="pre">Operational</span></code>, the
+group is ready to receive. Only a failure of the group itself leads to
+<code class="docutils literal notranslate"><span class="pre">Error</span></code>, for example if its network channel cannot be opened. Received
+messages, or the lack of them, never change the state of the group.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_PUBSUBCOMPONENT_COMMON</span>
 
@@ -1108,6 +1161,7 @@ can be configured for a ReaderGroup.</p>
 <span class="cp">#ifdef UA_ENABLE_PUBSUB_SKS</span>
 </pre></div>
 </div>
+</section>
 </section>
 <section id="securitygroup">
 <h2>SecurityGroup<a class="headerlink" href="#securitygroup" title="Link to this heading"></a></h2>
