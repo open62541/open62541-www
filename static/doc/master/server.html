@@ -466,17 +466,23 @@ close sessions. During activation the <a class="reference internal" href="plugin
 authenticates the user. Network sessions expire after their negotiated
 timeout if the client makes no requests. Applications can also create a
 local session with the C API. Both kinds of session have a GUID NodeId.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Create an active local session and return its id. The optional context is</span>
-<span class="cm"> * available to callbacks from creation onwards. Push the id to run local</span>
-<span class="cm"> * services under this session's access rights. Local sessions count towards</span>
-<span class="cm"> * maxSessions and live until explicit close or server shutdown. They have no</span>
-<span class="cm"> * network authentication token. The application owns the context.</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Create an active local session and return its id in *outSessionId.</span>
+<span class="cm"> * Both server and outSessionId are required. The optional sessionContext</span>
+<span class="cm"> * and attributes arguments may each be NULL. The application owns the</span>
+<span class="cm"> * context. Callbacks can access it from creation onwards.</span>
 <span class="cm"> *</span>
-<span class="cm"> * With RBAC enabled, assign registered role NodeIds to the session using</span>
-<span class="cm"> * UA_Server_setSessionAttribute with the qualified name "0:roles". */</span>
+<span class="cm"> * Pass NULL or an empty map for no initial attributes. Otherwise, map must</span>
+<span class="cm"> * point to mapSize entries. The server copies and validates the entries</span>
+<span class="cm"> * using the rules of UA_Server_setSessionAttribute. An invalid entry aborts</span>
+<span class="cm"> * creation before the SESSION_CREATED and SESSION_ACTIVATED notifications.</span>
+<span class="cm"> * With RBAC enabled, set "0:roles" to an array of registered role NodeIds.</span>
+<span class="cm"> *</span>
+<span class="cm"> * Use UA_Server_pushSession to run local services with the session's rights.</span>
+<span class="cm"> * Local sessions count towards maxSessions, have no network authentication</span>
+<span class="cm"> * token and remain active until explicitly closed or the server shuts down. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_createSession</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">sessionContext</span><span class="p">,</span>
-<span class="w">                        </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">outSessionId</span><span class="p">);</span>
+<span class="w">                        </span><span class="k">const</span><span class="w"> </span><span class="n">UA_KeyValueMap</span><span class="w"> </span><span class="o">*</span><span class="n">attributes</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">outSessionId</span><span class="p">);</span>
 
 <span class="cm">/* Close a local or network session and reject new requests immediately.</span>
 <span class="cm"> * Closing the admin session returns BadInvalidState. While the server is</span>
