@@ -704,7 +704,7 @@ contained in the WriterGroup.</p>
 <span class="w">    </span><span class="n">UA_PubSubEncodingType</span><span class="w"> </span><span class="n">encodingMimeType</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* non std. config parameter. maximum count of embedded DataSetMessage in</span>
-<span class="cm">     * one NetworkMessage */</span>
+<span class="cm">     * one NetworkMessage. Not used for writers with a networkMessageNumber. */</span>
 <span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">maxEncapsulatedDataSetMessageCount</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* Security Configuration</span>
@@ -786,6 +786,23 @@ PublishedDataSets. The DataSetWriter contain configuration parameters and
 flags which influence the creation of DataSet messages. These messages are
 encapsulated inside the network message. The DataSetWriter must be linked
 with an existing PublishedDataSet and be contained within a WriterGroup.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">UadpDataSetWriterMessageDataType</span></code> in the <code class="docutils literal notranslate"><span class="pre">messageSettings</span></code> can define
+where the DataSetMessage is placed. Zero leaves the choice to the server.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">networkMessageNumber</span></code>: Number of the NetworkMessage within the
+PublishingInterval, starting at one. Writers with the same number share the
+NetworkMessage, regardless of <code class="docutils literal notranslate"><span class="pre">maxEncapsulatedDataSetMessageCount</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">dataSetOffset</span></code>: Position in bytes from the beginning of the
+NetworkMessage. Not used with a payload header.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">configuredSize</span></code>: Size in bytes. Shorter messages are padded with zeros.
+Without a size, a message can use the space up to the next
+<code class="docutils literal notranslate"><span class="pre">dataSetOffset</span></code>.</p></li>
+</ul>
+<p>A message that is too large is replaced by zeros, which mark it as invalid.
+This also happens at the <code class="docutils literal notranslate"><span class="pre">dataSetOffset</span></code> of a writer that is disabled or has
+nothing to send, unless no writer of the group has anything to send.</p>
+<p>The WriterGroup goes to <code class="docutils literal notranslate"><span class="pre">Error</span></code> when it publishes with contradicting
+settings, for example if messages overlap.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_PUBSUBCOMPONENT_COMMON</span>
 <span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">dataSetWriterId</span><span class="p">;</span>
@@ -943,9 +960,12 @@ current one.</p>
 <span class="w">    </span><span class="n">UA_PublisherId</span><span class="w"> </span><span class="n">publisherId</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Zero-initialized accepts every publisher.</span>
 <span class="cm">                                 * Zero is not a valid PublisherId. */</span>
 <span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">writerGroupId</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Zero accepts every WriterGroup */</span>
-<span class="w">    </span><span class="cm">/* Zero accepts any writer id. For UADP without a payload header,</span>
-<span class="cm">     * reader creation order determines the payload slot, including disabled</span>
-<span class="cm">     * readers and readers with a zero id. */</span>
+<span class="w">    </span><span class="cm">/* Zero accepts any writer id. UADP messages without a payload header have</span>
+<span class="cm">     * no writer ids. Then the reader finds its message at the dataSetOffset</span>
+<span class="cm">     * from its messageSettings, counted from the beginning of the</span>
+<span class="cm">     * NetworkMessage. If no reader of the NetworkMessage has an offset, the</span>
+<span class="cm">     * messages are assigned in the order in which the readers were created,</span>
+<span class="cm">     * including disabled readers. This requires messages without padding. */</span>
 <span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">dataSetWriterId</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_DataSetMetaDataType</span><span class="w"> </span><span class="n">dataSetMetaData</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_DataSetFieldContentMask</span><span class="w"> </span><span class="n">dataSetFieldContentMask</span><span class="p">;</span>
@@ -1299,7 +1319,9 @@ structures.</p>
 <span class="kt">void</span>
 <span class="nf">UA_PubSubOffsetTable_clear</span><span class="p">(</span><span class="n">UA_PubSubOffsetTable</span><span class="w"> </span><span class="o">*</span><span class="n">ot</span><span class="p">);</span>
 
-<span class="cm">/* Compute the offset table for a WriterGroup */</span>
+<span class="cm">/* Compute the offset table for a WriterGroup. Returns BADCONFIGURATIONERROR if</span>
+<span class="cm"> * the DataSetMessages do not share one NetworkMessage or if one of them is</span>
+<span class="cm"> * larger than the space reserved for it. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_computeWriterGroupOffsetTable</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                        </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">writerGroupId</span><span class="p">,</span>
@@ -1533,6 +1555,10 @@ and will then be ignored.</p>
 <span class="w">    </span><span class="cm">/* UADP slot size including zero-padding. Also used to locate the</span>
 <span class="cm">     * next DataSetMessage when decoding a batch without a PayloadHeader. */</span>
 <span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">configuredSize</span><span class="p">;</span>
+
+<span class="w">    </span><span class="cm">/* Position of the DataSetMessage from the beginning of the NetworkMessage.</span>
+<span class="cm">     * Used only without a PayloadHeader. Zero if unspecified. */</span>
+<span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">dataSetOffset</span><span class="p">;</span>
 <span class="p">}</span><span class="w"> </span><span class="n">UA_DataSetMessage_EncodingMetaData</span><span class="p">;</span>
 
 <span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
