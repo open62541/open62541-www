@@ -56,7 +56,10 @@
 <li class="toctree-l2"><a class="reference internal" href="#execution-sessions">Execution sessions</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#publisherid">PublisherId</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#pubsub-components">PubSub Components</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#pubsub-custom-state-machine">PubSub Custom State Machine</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pubsub-custom-state-machine">PubSub Custom State Machine</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#changes-from-callbacks">Changes from Callbacks</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="#global-pubsub-configuration">Global PubSub Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#pubsub-component-metadata">PubSub Component Metadata</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#pubsubconnection">PubSubConnection</a></li>
@@ -65,24 +68,12 @@
 <li class="toctree-l2"><a class="reference internal" href="#writergroup">WriterGroup</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#datasetwriter">DataSetWriter</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#subscribeddataset">SubscribedDataSet</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#datasetreader">DataSetReader</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#reader-states">Reader States</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#senders-and-sequence-numbers">Senders and Sequence Numbers</a></li>
-</ul>
-</li>
-<li class="toctree-l2"><a class="reference internal" href="#readergroup">ReaderGroup</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#readergroup-states">ReaderGroup States</a></li>
-</ul>
-</li>
+<li class="toctree-l2"><a class="reference internal" href="#datasetreader">DataSetReader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#readergroup">ReaderGroup</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#stored-pubsub-configuration">Stored PubSub Configuration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#securitygroup">SecurityGroup</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#offset-table">Offset Table</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#pubsub-networkmessage">PubSub NetworkMessage</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#dataset-message">DataSet Message</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#network-message">Network Message</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#networkmessage-encoding">NetworkMessage Encoding</a></li>
-</ul>
-</li>
+<li class="toctree-l2"><a class="reference internal" href="#pubsub-networkmessage">PubSub NetworkMessage</a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="tutorials.html">Tutorials</a></li>
@@ -329,9 +320,10 @@ the state depends on the state of the parent component. For example, an
 OPERATIONAL WriterGroup becomes PAUSED when its parent PubSubConnection goes
 to DISABLED. The PAUSED WriterGroup automatically returns to OPERATIONAL once
 the parent PubSubConnection becomes OPERATIONAL again.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Enable all PubSub components. They are triggered in the following order:</span>
-<span class="cm"> * DataSetWriter, WriterGroups, DataSetReader, ReaderGroups, PubSubConnections.</span>
-<span class="cm"> * Returns the ORed statuscodes from enabling the individual components. */</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Enable components from the leaves up, visiting readers before writers</span>
+<span class="cm"> * on each connection. After manager startup succeeds, attempt every component</span>
+<span class="cm"> * and return the first failure, including failures during propagation to</span>
+<span class="cm"> * children, or Good if all succeeded. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_enableAllPubSubComponents</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
 
@@ -363,6 +355,31 @@ application of state changes and then re-evaluates the children.</p>
 <p>While a DataSetReader is PreOperational, each compatible key frame runs
 its state machine again. The message is delivered only if the reader and
 its ReaderGroup are Operational afterwards. Otherwise it is discarded.</p>
+<p>Removal requires a successful transition to Disabled. If the state machine
+fails, removal returns its error. If a callback redirects the transition
+and leaves the component in another state, removal returns BadInvalidState.
+The hierarchy remains registered. Components already disabled stay
+disabled. Retry explicitly after resolving the failure.</p>
+<section id="changes-from-callbacks">
+<h3>Changes from Callbacks<a class="headerlink" href="#changes-from-callbacks" title="Link to this heading"></a></h3>
+<p>Callbacks can use the entire PubSub API. This includes the value sources of
+sampled and written variables. Components can change their state and be added,
+removed and reconfigured.</p>
+<ul class="simple">
+<li><p>A removed component can no longer be found or enabled once the call returns.</p></li>
+<li><p>An added component takes part from the next message on.</p></li>
+<li><p>The message of a DataSetWriter is only sent if the writer is still
+Operational then. If it was reconfigured, the message can have old values or
+fail with an error.</p></li>
+<li><p>A WriterGroup that is publishing cannot be published again. This returns
+BadInvalidState.</p></li>
+<li><p>Nested calls are limited by the depth of the session stack. Beyond that, the
+operation fails with BadTooManyOperations and the component goes to Error.</p></li>
+</ul>
+<p>As always, a DataSetWriter or DataSetReader can only be removed while its
+group is disabled. A state machine cannot remove its own component or the
+parents. This returns BadInvalidState, as do state requests on a component
+whose creation has not been approved yet.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="n">UA_StatusCode</span>
 <span class="p">(</span><span class="o">*</span><span class="n">UA_PubSubStateMachine</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">componentId</span><span class="p">,</span>
 <span class="w">                         </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">componentContext</span><span class="p">,</span><span class="w"> </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="o">*</span><span class="n">state</span><span class="p">,</span>
@@ -382,15 +399,27 @@ its ReaderGroup are Operational afterwards. Otherwise it is discarded.</p>
 </pre></div>
 </div>
 </section>
+</section>
 <section id="global-pubsub-configuration">
 <h2>Global PubSub Configuration<a class="headerlink" href="#global-pubsub-configuration" title="Link to this heading"></a></h2>
 <p>The following PubSub configuration structure is part of the server-config.
 It configures behavior that is valid for all PubSubComponents.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="cm">/* Called in the caller's session when adding or removing a component,</span>
-<span class="cm">     * including via information model methods. Return any status other</span>
-<span class="cm">     * than UA_STATUSCODE_GOOD to abort. When adding a component, the callback</span>
-<span class="cm">     * can call _getConfig and _updateConfig to inspect or change the config. */</span>
+<span class="w">    </span><span class="cm">/* Called in the caller's session when adding or removing a connection,</span>
+<span class="cm">     * WriterGroup, ReaderGroup, DataSetWriter or DataSetReader, including via</span>
+<span class="cm">     * information model methods. PublishedDataSets and standalone</span>
+<span class="cm">     * SubscribedDataSets have no lifecycle callback.</span>
+<span class="cm">     *</span>
+<span class="cm">     * Return any status other than UA_STATUSCODE_GOOD to abort. Removal</span>
+<span class="cm">     * asks for all affected components before disabling any of them.</span>
+<span class="cm">     * If one of them is vetoed, all remain registered. The removal has to be</span>
+<span class="cm">     * requested again. On success the components can no longer be found once</span>
+<span class="cm">     * the call returns, even if transport channels are still closing.</span>
+<span class="cm">     *</span>
+<span class="cm">     * During creation, inspect or change the configuration with _getConfig and</span>
+<span class="cm">     * _updateConfig. Children can only be added after the approval. A veto</span>
+<span class="cm">     * discards the component without running its state machine or the removal</span>
+<span class="cm">     * callbacks. */</span>
 <span class="w">    </span><span class="n">UA_StatusCode</span>
 <span class="w">    </span><span class="p">(</span><span class="o">*</span><span class="n">componentLifecycleCallback</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">id</span><span class="p">,</span>
 <span class="w">                                  </span><span class="k">const</span><span class="w"> </span><span class="n">UA_PubSubComponentType</span><span class="w"> </span><span class="n">componentType</span><span class="p">,</span>
@@ -469,7 +498,11 @@ runtime.</p>
 <span class="nf">UA_PubSubConnectionConfig_clear</span><span class="p">(</span><span class="n">UA_PubSubConnectionConfig</span><span class="w"> </span><span class="o">*</span><span class="n">cfg</span><span class="p">);</span>
 
 <span class="cm">/* Add a PubSub connection to the server. The connectionId can be NULL. If</span>
-<span class="cm"> * defined, it is set to the NodeId of the created PubSubConnection. */</span>
+<span class="cm"> * defined, it is set to the NodeId of the created PubSubConnection.</span>
+<span class="cm"> *</span>
+<span class="cm"> * Shared channels belong to the connection. An operational connection</span>
+<span class="cm"> * can retain a shared listener or send channel after the last group is</span>
+<span class="cm"> * removed or its activation fails. Disable the connection to close them. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addPubSubConnection</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                              </span><span class="k">const</span><span class="w"> </span><span class="n">UA_PubSubConnectionConfig</span><span class="w"> </span><span class="o">*</span><span class="n">connectionConfig</span><span class="p">,</span>
@@ -486,13 +519,12 @@ runtime.</p>
 <span class="cm">/* Manually "inject" a packet as if it had been received by the</span>
 <span class="cm"> * PubSubConnection. This is intended to be used in combination with a custom</span>
 <span class="cm"> * state machine where sockets (connections) are handled by user code.</span>
-<span class="cm"> * Nested packets on this connection wait until all ReaderGroups finish</span>
-<span class="cm"> * the current packet, including activation and target writes. They are</span>
-<span class="cm"> * processed in arrival order before the outer call returns.</span>
-<span class="cm"> * To bound callback feedback, a connection accepts up to 16 nested packets</span>
-<span class="cm"> * per outer call. Excess packets and packets whose caller session has</span>
-<span class="cm"> * ended before delivery are discarded. Good means the connection was</span>
-<span class="cm"> * found and dispatch was attempted. It does not guarantee delivery. */</span>
+<span class="cm"> * Packets that arrive while the connection processes another packet wait until</span>
+<span class="cm"> * this is done. They are processed in arrival order before the outer call</span>
+<span class="cm"> * returns. To bound callback feedback, up to 16 packets can wait per outer call.</span>
+<span class="cm"> * Excess packets and packets whose caller session has ended before delivery are</span>
+<span class="cm"> * discarded. Good means the connection was found and dispatch was attempted. It</span>
+<span class="cm"> * does not guarantee delivery. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_processPubSubConnectionReceive</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                         </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">connectionId</span><span class="p">,</span>
@@ -511,8 +543,7 @@ runtime.</p>
 <span class="w">                                       </span><span class="k">const</span><span class="w"> </span><span class="n">UA_PubSubConnectionConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">);</span>
 
 <span class="cm">/* Deletion of a PubSubConnection removes all "below" WriterGroups and</span>
-<span class="cm"> * ReaderGroups. This can fail if the PubSubConnection is enabled and</span>
-<span class="cm"> * returns BadInvalidState during packet dispatch on this connection. */</span>
+<span class="cm"> * ReaderGroups. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_removePubSubConnection</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                 </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">connectionId</span><span class="p">);</span>
@@ -748,6 +779,14 @@ contained in the WriterGroup.</p>
 <span class="n">UA_Server_getWriterGroupState</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">wgId</span><span class="p">,</span>
 <span class="w">                              </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="o">*</span><span class="n">state</span><span class="p">);</span>
 
+<span class="cm">/* Sample all Operational writers before sending. The message of a writer is only</span>
+<span class="cm"> * sent, including promoted fields, if the writer is still Operational then.</span>
+<span class="cm"> * Re-enabling a writer requests a fresh key frame.</span>
+<span class="cm"> * Returns BadInvalidState if called from a callback while the same WriterGroup</span>
+<span class="cm"> * is publishing. Other WriterGroups can be published.</span>
+<span class="cm"> * Good does not guarantee transmission. At transport handoff the publication</span>
+<span class="cm"> * timestamp and applicable sequence numbers advance. A send error forces a</span>
+<span class="cm"> * fresh key frame on recovery without rolling back those numbers. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_triggerWriterGroupPublish</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                    </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">wgId</span><span class="p">);</span>
@@ -757,9 +796,7 @@ contained in the WriterGroup.</p>
 <span class="w">                                             </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">wgId</span><span class="p">,</span>
 <span class="w">                                             </span><span class="n">UA_DateTime</span><span class="w"> </span><span class="o">*</span><span class="n">timestamp</span><span class="p">);</span>
 
-<span class="cm">/* Remove the group and its DataSetWriters. A failed child removal is returned</span>
-<span class="cm"> * and leaves the group pending deletion; retry after resolving the failure.</span>
-<span class="cm"> * New writers cannot be added once group deletion has started. */</span>
+<span class="cm">/* Remove the group and its DataSetWriters */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_removeWriterGroup</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">wgId</span><span class="p">);</span>
 
@@ -807,7 +844,8 @@ settings, for example if messages overlap.</p>
 <span class="w">    </span><span class="n">UA_PUBSUBCOMPONENT_COMMON</span>
 <span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">dataSetWriterId</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_DataSetFieldContentMask</span><span class="w"> </span><span class="n">dataSetFieldContentMask</span><span class="p">;</span>
-<span class="w">    </span><span class="n">UA_UInt32</span><span class="w"> </span><span class="n">keyFrameCount</span><span class="p">;</span>
+<span class="w">    </span><span class="n">UA_UInt32</span><span class="w"> </span><span class="n">keyFrameCount</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Maximum publishing intervals between key</span>
+<span class="cm">                              * frames, including intervals without data. */</span>
 <span class="w">    </span><span class="n">UA_ExtensionObject</span><span class="w"> </span><span class="n">messageSettings</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_ExtensionObject</span><span class="w"> </span><span class="n">transportSettings</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_String</span><span class="w"> </span><span class="n">dataSetName</span><span class="p">;</span>
@@ -849,6 +887,7 @@ settings, for example if messages overlap.</p>
 <span class="n">UA_Server_getDataSetWriterState</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dswId</span><span class="p">,</span>
 <span class="w">                                </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="o">*</span><span class="n">state</span><span class="p">);</span>
 
+<span class="cm">/* The WriterGroup must be disabled */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_removeDataSetWriter</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dswId</span><span class="p">);</span>
 </pre></div>
@@ -920,8 +959,6 @@ of interest sent by the Publisher. DataSetReaders represent
 the configuration necessary to receive and process DataSetMessages
 on the Subscriber side. DataSetReader must be linked with a
 SubscribedDataSet and be contained within a ReaderGroup.</p>
-<section id="reader-states">
-<h3>Reader States<a class="headerlink" href="#reader-states" title="Link to this heading"></a></h3>
 <p>A DataSetReader is either disabled (<code class="docutils literal notranslate"><span class="pre">Disabled</span></code>, <code class="docutils literal notranslate"><span class="pre">Error</span></code>) or enabled
 (<code class="docutils literal notranslate"><span class="pre">Paused</span></code>, <code class="docutils literal notranslate"><span class="pre">PreOperational</span></code>, <code class="docutils literal notranslate"><span class="pre">Operational</span></code>). A disabled reader starts
 again only when it is explicitly enabled. An enabled reader moves between
@@ -940,9 +977,6 @@ status, takes the configured override value, or has no value and a bad
 status. A target with a <code class="docutils literal notranslate"><span class="pre">writeIndexRange</span></code> keeps its value in the last case,
 as the bad status applies to the complete variable. The reader also forgets
 all senders and needs a new key frame to become <code class="docutils literal notranslate"><span class="pre">Operational</span></code> again.</p>
-</section>
-<section id="senders-and-sequence-numbers">
-<h3>Senders and Sequence Numbers<a class="headerlink" href="#senders-and-sequence-numbers" title="Link to this heading"></a></h3>
 <p>A reader with a configured publisher id accepts messages from that publisher
 and messages without a publisher id. Otherwise it accepts messages from
 every publisher. Each sender, identified by publisher, group and writer id,
@@ -1003,19 +1037,20 @@ current one.</p>
 <span class="n">UA_Server_getDataSetReaderState</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dsrId</span><span class="p">,</span>
 <span class="w">                                </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="o">*</span><span class="n">state</span><span class="p">);</span>
 
-<span class="cm">/* Returns BadInvalidState during packet dispatch on this connection. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addDataSetReader</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">readerGroupId</span><span class="p">,</span>
 <span class="w">                           </span><span class="k">const</span><span class="w"> </span><span class="n">UA_DataSetReaderConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">,</span>
 <span class="w">                           </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="o">*</span><span class="n">dsrId</span><span class="p">);</span>
 
-<span class="cm">/* The DataSetReader must be disabled to update the config */</span>
+<span class="cm">/* Update a disabled reader. On success the reader waits for a new key</span>
+<span class="cm"> * frame, with empty sequence and fallback history. A rejected update</span>
+<span class="cm"> * preserves the previous mapping and history. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_updateDataSetReaderConfig</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                    </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dsrId</span><span class="p">,</span>
 <span class="w">                                    </span><span class="k">const</span><span class="w"> </span><span class="n">UA_DataSetReaderConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">);</span>
 
-<span class="cm">/* Returns BadInvalidState during packet dispatch on this connection. */</span>
+<span class="cm">/* The ReaderGroup must be disabled */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_removeDataSetReader</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dsrId</span><span class="p">);</span>
 
@@ -1025,6 +1060,7 @@ current one.</p>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_disableDataSetReader</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dsrId</span><span class="p">);</span>
 
+<span class="cm">/* Replacing targets resets the same history as a full reader update. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_setDataSetReaderTargetVariables</span><span class="p">(</span>
 <span class="w">    </span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dsrId</span><span class="p">,</span>
@@ -1045,15 +1081,12 @@ current one.</p>
 </pre></div>
 </div>
 </section>
-</section>
 <section id="readergroup">
 <h2>ReaderGroup<a class="headerlink" href="#readergroup" title="Link to this heading"></a></h2>
 <p>ReaderGroups contain a list of DataSetReaders. All ReaderGroups are
 created within a PubSubConnection and automatically deleted if the connection
 is removed. All network message related filters are only available in the
 DataSetReader.</p>
-<section id="readergroup-states">
-<h3>ReaderGroup States<a class="headerlink" href="#readergroup-states" title="Link to this heading"></a></h3>
 <p>A disabled ReaderGroup is in <code class="docutils literal notranslate"><span class="pre">Disabled</span></code> or <code class="docutils literal notranslate"><span class="pre">Error</span></code>. It starts again only
 when it is explicitly enabled. An enabled group is in one of three states
 and moves between them on its own. In <code class="docutils literal notranslate"><span class="pre">Paused</span></code>, its PubSubConnection is
@@ -1095,7 +1128,6 @@ messages, or the lack of them, never change the state of the group.</p>
 <span class="n">UA_Server_getReaderGroupState</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">rgId</span><span class="p">,</span>
 <span class="w">                              </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="o">*</span><span class="n">state</span><span class="p">);</span>
 
-<span class="cm">/* Returns BadInvalidState during packet dispatch on this connection. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addReaderGroup</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">connectionId</span><span class="p">,</span>
 <span class="w">                         </span><span class="k">const</span><span class="w"> </span><span class="n">UA_ReaderGroupConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">,</span>
@@ -1107,7 +1139,6 @@ messages, or the lack of them, never change the state of the group.</p>
 <span class="w">                                  </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">rgId</span><span class="p">,</span>
 <span class="w">                                  </span><span class="k">const</span><span class="w"> </span><span class="n">UA_ReaderGroupConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">);</span>
 
-<span class="cm">/* Returns BadInvalidState during packet dispatch on this connection. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_removeReaderGroup</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">rgId</span><span class="p">);</span>
 
@@ -1129,7 +1160,6 @@ messages, or the lack of them, never change the state of the group.</p>
 <span class="cp">#ifdef UA_ENABLE_PUBSUB_FILE_CONFIG</span>
 </pre></div>
 </div>
-</section>
 </section>
 <section id="stored-pubsub-configuration">
 <h2>Stored PubSub Configuration<a class="headerlink" href="#stored-pubsub-configuration" title="Link to this heading"></a></h2>
@@ -1319,9 +1349,18 @@ structures.</p>
 <span class="kt">void</span>
 <span class="nf">UA_PubSubOffsetTable_clear</span><span class="p">(</span><span class="n">UA_PubSubOffsetTable</span><span class="w"> </span><span class="o">*</span><span class="n">ot</span><span class="p">);</span>
 
-<span class="cm">/* Compute the offset table for a WriterGroup. Returns BADCONFIGURATIONERROR if</span>
-<span class="cm"> * the DataSetMessages do not share one NetworkMessage or if one of them is</span>
-<span class="cm"> * larger than the space reserved for it. */</span>
+<span class="cm">/* Compute the offsets of a single UADP key-frame packet. Use operational</span>
+<span class="cm"> * writers and those with a dataSetOffset, or all configured writers when none</span>
+<span class="cm"> * are operational (e.g. before startup). Returns BadConfigurationError if the</span>
+<span class="cm"> * DataSetMessages do not share one NetworkMessage or if one of them is larger</span>
+<span class="cm"> * than the space reserved for it. JSON returns BadNotSupported.</span>
+<span class="cm"> * Returns BadEncodingLimitsExceeded if the packet including its signature</span>
+<span class="cm"> * exceeds maxNetworkMessageSize. The offset table omits the signature.</span>
+<span class="cm"> * Sampling for offsets does not advance the publication schedule.</span>
+<span class="cm"> *</span>
+<span class="cm"> * The value sources are read. If a callback removes the group, this returns</span>
+<span class="cm"> * BadNotFound. If it changes the configuration of the publishers or removes any</span>
+<span class="cm"> * component, this returns BadInvalidState. Then call it again. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_computeWriterGroupOffsetTable</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                        </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">writerGroupId</span><span class="p">,</span>
@@ -1337,7 +1376,9 @@ runtime, use UA_NetworkMessage_decodeBinaryHeaders to decode the
 NetworkMessage headers. The information therein (e.g. the MessageCount and
 and the DataSetWriterIds) can then be used to iterate over the
 DataSetMessages in the payload with their respective offset tables.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* The offsets begin at zero for the DataSetMessage */</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* The offsets begin at zero for the DataSetMessage. This can read the target</span>
+<span class="cm"> * variables. The table describes the configuration at the time of the call.</span>
+<span class="cm"> * Returns BadNotFound if a callback removes the reader. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_computeDataSetReaderOffsetTable</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                          </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">dataSetReaderId</span><span class="p">,</span>
@@ -1351,8 +1392,6 @@ DataSetMessages in the payload with their respective offset tables.</p>
 <span id="raw-pubsub"></span><h2>PubSub NetworkMessage<a class="headerlink" href="#pubsub-networkmessage" title="Link to this heading"></a></h2>
 <p>The following definitions enable to work directly with PubSub messages. This
 is not required when <a class="reference internal" href="#pubsub"><span class="std std-ref">PubSub is integrated with a server</span></a>.</p>
-<section id="dataset-message">
-<h3>DataSet Message<a class="headerlink" href="#dataset-message" title="Link to this heading"></a></h3>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">enum</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_FIELDENCODING_VARIANT</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">    </span><span class="n">UA_FIELDENCODING_RAWDATA</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
@@ -1418,9 +1457,6 @@ is not required when <a class="reference internal" href="#pubsub"><span class="s
 <span class="kt">void</span><span class="w"> </span><span class="nf">UA_DataSetMessage_clear</span><span class="p">(</span><span class="n">UA_DataSetMessage</span><span class="w"> </span><span class="o">*</span><span class="n">p</span><span class="p">);</span>
 </pre></div>
 </div>
-</section>
-<section id="network-message">
-<h3>Network Message<a class="headerlink" href="#network-message" title="Link to this heading"></a></h3>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">enum</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_NETWORKMESSAGE_DATASET</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">    </span><span class="n">UA_NETWORKMESSAGE_DISCOVERY_REQUEST</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
@@ -1530,9 +1566,6 @@ is not required when <a class="reference internal" href="#pubsub"><span class="s
 <span class="nf">UA_NetworkMessage_clear</span><span class="p">(</span><span class="n">UA_NetworkMessage</span><span class="o">*</span><span class="w"> </span><span class="n">p</span><span class="p">);</span>
 </pre></div>
 </div>
-</section>
-<section id="networkmessage-encoding">
-<h3>NetworkMessage Encoding<a class="headerlink" href="#networkmessage-encoding" title="Link to this heading"></a></h3>
 <p>The en/decoding translates the NetworkMessage structure to/from a binary or
 JSON encoding. The en/decoding of PubSub NetworkMessages can require
 additional metadata. For example, during decoding, the DataType of raw
@@ -1616,7 +1649,6 @@ and will then be ignored.</p>
 <span class="cp">#endif </span><span class="cm">/* UA_ENABLE_PUBSUB */</span>
 </pre></div>
 </div>
-</section>
 </section>
 </section>
 
