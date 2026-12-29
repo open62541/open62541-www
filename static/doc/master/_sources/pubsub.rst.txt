@@ -222,6 +222,13 @@ example, a group with message security waits for its first security key and
 a DataSetReader waits for a compatible key frame. A heartbeat is a key frame
 for a reader with no fields and no targets.
 
+A successful add registers the configuration and returns the component
+identifier if requested. Once the entire hierarchy is accepted, the server
+applies the enabled flags from parents to children. Activation failures
+leave the configuration registered. Inspect the component states or use
+the state change callback to observe the outcome. To obtain an activation
+status code directly, add the component disabled and enable it explicitly.
+
 Notably, the state machines of the PubSubComponents are cascading. That is,
 the state depends on the state of the parent component. For example, an
 OPERATIONAL WriterGroup becomes PAUSED when its parent PubSubConnection goes
@@ -291,8 +298,11 @@ removed and reconfigured.
 
 As always, a DataSetWriter or DataSetReader can only be removed while its
 group is disabled. A state machine cannot remove its own component or the
-parents. This returns BadInvalidState, as do state requests on a component
-whose creation has not been approved yet.
+parents. This returns BadInvalidState.
+
+A registration callback can configure the new component and add children. Use
+the configuration's enabled flag to request activation. State requests on
+components still being registered and their removal return BadInvalidState.
 
 .. code-block:: c
 
@@ -335,9 +345,12 @@ It configures behavior that is valid for all PubSubComponents.
         * the call returns, even if transport channels are still closing.
         *
         * During creation, inspect or change the configuration with _getConfig and
-        * _updateConfig. Children can only be added after the approval. A veto
-        * discards the component without running its state machine or the removal
-        * callbacks. */
+        * _updateConfig. Reader targets are installed before this callback.
+        * Automatic activation uses the enabled flag in the configuration left by
+        * the callback. Children added here remain disabled and cannot be removed
+        * until the enclosing registration succeeds. A veto discards the new
+        * hierarchy without running state machines or removal callbacks. Acquire
+        * operational resources in the state machine, after registration. */
        UA_StatusCode
        (*componentLifecycleCallback)(UA_Server *server, const UA_NodeId id,
                                      const UA_PubSubComponentType componentType,
@@ -660,6 +673,9 @@ contained in the WriterGroup.
         */
        UA_KeyValueMap groupProperties;
    
+       /* Explicit DataSetWriter message settings must match this encoder.
+        * To switch encodings, clear the disabled writers' message settings
+        * first. Empty settings inherit the group encoding. */
        UA_PubSubEncodingType encodingMimeType;
    
        /* non std. config parameter. maximum count of embedded DataSetMessage in
@@ -867,6 +883,10 @@ AddressSpace.
    void
    UA_SubscribedDataSetConfig_clear(UA_SubscribedDataSetConfig *sdsConfig);
    
+   /* Readers select a standalone SubscribedDataSet by its non-empty name.
+    * A duplicate name returns UA_STATUSCODE_BADBROWSENAMEDUPLICATED.
+    * Only UA_PUBSUB_SDS_TARGET is supported. Provide one target variable
+    * per metadata field on both creation and update. */
    UA_StatusCode UA_THREADSAFE
    UA_Server_addSubscribedDataSet(UA_Server *server,
                                   const UA_SubscribedDataSetConfig *sdsConfig,
@@ -959,7 +979,7 @@ current one.
        UA_KeyValueMap dataSetReaderProperties; /* Stored, but not evaluated */
        UA_ExtensionObject messageSettings;
        UA_ExtensionObject transportSettings;
-       UA_SubscribedDataSetType subscribedDataSetType;
+       UA_SubscribedDataSetType subscribedDataSetType; /* Only UA_PUBSUB_SDS_TARGET */
        union {
            /* TODO: UA_SubscribedDataSetMirrorDataType subscribedDataSetMirror */
            UA_TargetVariablesDataType target;
@@ -1051,7 +1071,12 @@ messages, or the lack of them, never change the state of the group.
        UA_PUBSUBCOMPONENT_COMMON
    
        UA_KeyValueMap groupProperties; /* Stored, but not evaluated */
-       UA_PubSubEncodingType encodingMimeType; /* non std. field */
+   
+       /* Non std. field. Explicit DataSetReader message settings must match this
+        * encoding. To switch encodings, clear the disabled readers' message
+        * settings first. Empty settings inherit the group encoding. */
+       UA_PubSubEncodingType encodingMimeType;
+   
        UA_ExtensionObject transportSettings;
        UA_ExtensionObject messageSettings; /* Stored, but not evaluated */
    
@@ -1121,9 +1146,13 @@ format defined in Part 14.
    
    /* Load a binary PubSub configuration, replacing the current configuration.
     * Disable all components with UA_Server_disableAllPubSubComponents before
-    * loading. If the configuration is enabled, activate the enabled components
-    * from parents to children. Enabled children of disabled parents wait in
-    * PAUSED until their parent is enabled. */
+    * loading.
+    *
+    * First the old configuration is removed. Then all new components are
+    * registered. If this fails, the incomplete new configuration is discarded and
+    * the old one is not restored. Last, the enabled components are activated from
+    * parents to children. Children of disabled parents wait in PAUSED. Activation
+    * errors only show up in the component states. */
    UA_StatusCode UA_THREADSAFE
    UA_Server_loadPubSubConfigFromByteString(UA_Server *server,
                                             const UA_ByteString buffer);

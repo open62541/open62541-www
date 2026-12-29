@@ -315,6 +315,12 @@ have been taken, but the OPERATIONAL state has not yet been achieved. For
 example, a group with message security waits for its first security key and
 a DataSetReader waits for a compatible key frame. A heartbeat is a key frame
 for a reader with no fields and no targets.</p>
+<p>A successful add registers the configuration and returns the component
+identifier if requested. Once the entire hierarchy is accepted, the server
+applies the enabled flags from parents to children. Activation failures
+leave the configuration registered. Inspect the component states or use
+the state change callback to observe the outcome. To obtain an activation
+status code directly, add the component disabled and enable it explicitly.</p>
 <p>Notably, the state machines of the PubSubComponents are cascading. That is,
 the state depends on the state of the parent component. For example, an
 OPERATIONAL WriterGroup becomes PAUSED when its parent PubSubConnection goes
@@ -378,8 +384,10 @@ operation fails with BadTooManyOperations and the component goes to Error.</p></
 </ul>
 <p>As always, a DataSetWriter or DataSetReader can only be removed while its
 group is disabled. A state machine cannot remove its own component or the
-parents. This returns BadInvalidState, as do state requests on a component
-whose creation has not been approved yet.</p>
+parents. This returns BadInvalidState.</p>
+<p>A registration callback can configure the new component and add children. Use
+the configuration’s enabled flag to request activation. State requests on
+components still being registered and their removal return BadInvalidState.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="n">UA_StatusCode</span>
 <span class="p">(</span><span class="o">*</span><span class="n">UA_PubSubStateMachine</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">componentId</span><span class="p">,</span>
 <span class="w">                         </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">componentContext</span><span class="p">,</span><span class="w"> </span><span class="n">UA_PubSubState</span><span class="w"> </span><span class="o">*</span><span class="n">state</span><span class="p">,</span>
@@ -417,9 +425,12 @@ It configures behavior that is valid for all PubSubComponents.</p>
 <span class="cm">     * the call returns, even if transport channels are still closing.</span>
 <span class="cm">     *</span>
 <span class="cm">     * During creation, inspect or change the configuration with _getConfig and</span>
-<span class="cm">     * _updateConfig. Children can only be added after the approval. A veto</span>
-<span class="cm">     * discards the component without running its state machine or the removal</span>
-<span class="cm">     * callbacks. */</span>
+<span class="cm">     * _updateConfig. Reader targets are installed before this callback.</span>
+<span class="cm">     * Automatic activation uses the enabled flag in the configuration left by</span>
+<span class="cm">     * the callback. Children added here remain disabled and cannot be removed</span>
+<span class="cm">     * until the enclosing registration succeeds. A veto discards the new</span>
+<span class="cm">     * hierarchy without running state machines or removal callbacks. Acquire</span>
+<span class="cm">     * operational resources in the state machine, after registration. */</span>
 <span class="w">    </span><span class="n">UA_StatusCode</span>
 <span class="w">    </span><span class="p">(</span><span class="o">*</span><span class="n">componentLifecycleCallback</span><span class="p">)(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">id</span><span class="p">,</span>
 <span class="w">                                  </span><span class="k">const</span><span class="w"> </span><span class="n">UA_PubSubComponentType</span><span class="w"> </span><span class="n">componentType</span><span class="p">,</span>
@@ -732,6 +743,9 @@ contained in the WriterGroup.</p>
 <span class="cm">     */</span>
 <span class="w">    </span><span class="n">UA_KeyValueMap</span><span class="w"> </span><span class="n">groupProperties</span><span class="p">;</span>
 
+<span class="w">    </span><span class="cm">/* Explicit DataSetWriter message settings must match this encoder.</span>
+<span class="cm">     * To switch encodings, clear the disabled writers' message settings</span>
+<span class="cm">     * first. Empty settings inherit the group encoding. */</span>
 <span class="w">    </span><span class="n">UA_PubSubEncodingType</span><span class="w"> </span><span class="n">encodingMimeType</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* non std. config parameter. maximum count of embedded DataSetMessage in</span>
@@ -930,6 +944,10 @@ AddressSpace.</p>
 <span class="kt">void</span>
 <span class="nf">UA_SubscribedDataSetConfig_clear</span><span class="p">(</span><span class="n">UA_SubscribedDataSetConfig</span><span class="w"> </span><span class="o">*</span><span class="n">sdsConfig</span><span class="p">);</span>
 
+<span class="cm">/* Readers select a standalone SubscribedDataSet by its non-empty name.</span>
+<span class="cm"> * A duplicate name returns UA_STATUSCODE_BADBROWSENAMEDUPLICATED.</span>
+<span class="cm"> * Only UA_PUBSUB_SDS_TARGET is supported. Provide one target variable</span>
+<span class="cm"> * per metadata field on both creation and update. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addSubscribedDataSet</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                               </span><span class="k">const</span><span class="w"> </span><span class="n">UA_SubscribedDataSetConfig</span><span class="w"> </span><span class="o">*</span><span class="n">sdsConfig</span><span class="p">,</span>
@@ -1012,7 +1030,7 @@ current one.</p>
 <span class="w">    </span><span class="n">UA_KeyValueMap</span><span class="w"> </span><span class="n">dataSetReaderProperties</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Stored, but not evaluated */</span>
 <span class="w">    </span><span class="n">UA_ExtensionObject</span><span class="w"> </span><span class="n">messageSettings</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_ExtensionObject</span><span class="w"> </span><span class="n">transportSettings</span><span class="p">;</span>
-<span class="w">    </span><span class="n">UA_SubscribedDataSetType</span><span class="w"> </span><span class="n">subscribedDataSetType</span><span class="p">;</span>
+<span class="w">    </span><span class="n">UA_SubscribedDataSetType</span><span class="w"> </span><span class="n">subscribedDataSetType</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Only UA_PUBSUB_SDS_TARGET */</span>
 <span class="w">    </span><span class="k">union</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="cm">/* TODO: UA_SubscribedDataSetMirrorDataType subscribedDataSetMirror */</span>
 <span class="w">        </span><span class="n">UA_TargetVariablesDataType</span><span class="w"> </span><span class="n">target</span><span class="p">;</span>
@@ -1099,7 +1117,12 @@ messages, or the lack of them, never change the state of the group.</p>
 <span class="w">    </span><span class="n">UA_PUBSUBCOMPONENT_COMMON</span>
 
 <span class="w">    </span><span class="n">UA_KeyValueMap</span><span class="w"> </span><span class="n">groupProperties</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Stored, but not evaluated */</span>
-<span class="w">    </span><span class="n">UA_PubSubEncodingType</span><span class="w"> </span><span class="n">encodingMimeType</span><span class="p">;</span><span class="w"> </span><span class="cm">/* non std. field */</span>
+
+<span class="w">    </span><span class="cm">/* Non std. field. Explicit DataSetReader message settings must match this</span>
+<span class="cm">     * encoding. To switch encodings, clear the disabled readers' message</span>
+<span class="cm">     * settings first. Empty settings inherit the group encoding. */</span>
+<span class="w">    </span><span class="n">UA_PubSubEncodingType</span><span class="w"> </span><span class="n">encodingMimeType</span><span class="p">;</span>
+
 <span class="w">    </span><span class="n">UA_ExtensionObject</span><span class="w"> </span><span class="n">transportSettings</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_ExtensionObject</span><span class="w"> </span><span class="n">messageSettings</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Stored, but not evaluated */</span>
 
@@ -1167,9 +1190,13 @@ messages, or the lack of them, never change the state of the group.</p>
 format defined in Part 14.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Load a binary PubSub configuration, replacing the current configuration.</span>
 <span class="cm"> * Disable all components with UA_Server_disableAllPubSubComponents before</span>
-<span class="cm"> * loading. If the configuration is enabled, activate the enabled components</span>
-<span class="cm"> * from parents to children. Enabled children of disabled parents wait in</span>
-<span class="cm"> * PAUSED until their parent is enabled. */</span>
+<span class="cm"> * loading.</span>
+<span class="cm"> *</span>
+<span class="cm"> * First the old configuration is removed. Then all new components are</span>
+<span class="cm"> * registered. If this fails, the incomplete new configuration is discarded and</span>
+<span class="cm"> * the old one is not restored. Last, the enabled components are activated from</span>
+<span class="cm"> * parents to children. Children of disabled parents wait in PAUSED. Activation</span>
+<span class="cm"> * errors only show up in the component states. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_loadPubSubConfigFromByteString</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                         </span><span class="k">const</span><span class="w"> </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="n">buffer</span><span class="p">);</span>
