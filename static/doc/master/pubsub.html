@@ -326,15 +326,17 @@ the state depends on the state of the parent component. For example, an
 OPERATIONAL WriterGroup becomes PAUSED when its parent PubSubConnection goes
 to DISABLED. The PAUSED WriterGroup automatically returns to OPERATIONAL once
 the parent PubSubConnection becomes OPERATIONAL again.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Enable components from the leaves up, visiting readers before writers</span>
-<span class="cm"> * on each connection. After manager startup succeeds, attempt every component</span>
-<span class="cm"> * and return the first failure, including failures during propagation to</span>
-<span class="cm"> * children, or Good if all succeeded. */</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Enable PubSub globally and enable components from the leaves up,</span>
+<span class="cm"> * visiting readers before writers on each connection. Before the EventLoop</span>
+<span class="cm"> * starts, enabled components wait in PAUSED. After manager startup succeeds,</span>
+<span class="cm"> * attempt every component and return the first failure, including failures</span>
+<span class="cm"> * during propagation to children, or Good if all succeeded. Call this function</span>
+<span class="cm"> * again after a server restart. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_enableAllPubSubComponents</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">);</span>
 
-<span class="cm">/* Disable all PubSubComponents.</span>
-<span class="cm"> * They are triggered in the following order:</span>
+<span class="cm">/* Disable PubSub globally until explicitly enabled again or a new</span>
+<span class="cm"> * configuration is loaded. Components are disabled in the following order:</span>
 <span class="cm"> * DataSetReader, ReaderGroups, DataSetWriter, WriterGroups, PubSubConnections.</span>
 <span class="cm"> *</span>
 <span class="cm"> * A timeout might occur if the writers are disabled before the readers</span>
@@ -617,8 +619,8 @@ functions to add new fields.</p>
 
 <span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">addResult</span><span class="p">;</span>
-<span class="w">    </span><span class="kt">size_t</span><span class="w"> </span><span class="n">fieldAddResultsSize</span><span class="p">;</span>
-<span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="o">*</span><span class="n">fieldAddResults</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">size_t</span><span class="w"> </span><span class="n">fieldAddResultsSize</span><span class="p">;</span><span class="w">     </span><span class="cm">/* Reserved, always zero */</span>
+<span class="w">    </span><span class="n">UA_StatusCode</span><span class="w"> </span><span class="o">*</span><span class="n">fieldAddResults</span><span class="p">;</span><span class="w"> </span><span class="cm">/* Reserved, always NULL */</span>
 <span class="w">    </span><span class="n">UA_ConfigurationVersionDataType</span><span class="w"> </span><span class="n">configurationVersion</span><span class="p">;</span>
 <span class="p">}</span><span class="w"> </span><span class="n">UA_AddPublishedDataSetResult</span><span class="p">;</span>
 
@@ -634,7 +636,8 @@ functions to add new fields.</p>
 
 <span class="cm">/* Update the settings of a disabled dataset in place. Name and NodeId are</span>
 <span class="cm"> * immutable. Disable attached writers/readers before updating and restore</span>
-<span class="cm"> * their states afterwards. Plain PublishedItems fields are retained. */</span>
+<span class="cm"> * their states afterwards. Updating only the session or context preserves</span>
+<span class="cm"> * the fields. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_updatePublishedDataSetConfig</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">pdsId</span><span class="p">,</span>
 <span class="w">                                       </span><span class="k">const</span><span class="w"> </span><span class="n">UA_PublishedDataSetConfig</span><span class="w"> </span><span class="o">*</span><span class="n">config</span><span class="p">);</span>
@@ -661,6 +664,7 @@ DataSetField contains the selection of one information model node. The
 DataSetField has additional parameters for the publishing, sampling and error
 handling process.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="cm">/* Not used. See the metadata of the PublishedDataSet. */</span>
 <span class="w">    </span><span class="n">UA_ConfigurationVersionDataType</span><span class="w"> </span><span class="n">configurationVersion</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_String</span><span class="w"> </span><span class="n">fieldNameAlias</span><span class="p">;</span>
 <span class="w">    </span><span class="n">UA_Boolean</span><span class="w"> </span><span class="n">promotedField</span><span class="p">;</span>
@@ -694,6 +698,8 @@ handling process.</p>
 <span class="w">    </span><span class="n">UA_ConfigurationVersionDataType</span><span class="w"> </span><span class="n">configurationVersion</span><span class="p">;</span>
 <span class="p">}</span><span class="w"> </span><span class="n">UA_DataSetFieldResult</span><span class="p">;</span>
 
+<span class="cm">/* A PublishedDataSet supports at most 65535 fields, including those supplied</span>
+<span class="cm"> * by a template. Exceeding this limit returns BadOutOfRange. */</span>
 <span class="n">UA_DataSetFieldResult</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_addDataSetField</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                          </span><span class="k">const</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">publishedDataSet</span><span class="p">,</span>
@@ -749,7 +755,8 @@ contained in the WriterGroup.</p>
 <span class="w">    </span><span class="n">UA_PubSubEncodingType</span><span class="w"> </span><span class="n">encodingMimeType</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* non std. config parameter. maximum count of embedded DataSetMessage in</span>
-<span class="cm">     * one NetworkMessage. Not used for writers with a networkMessageNumber. */</span>
+<span class="cm">     * one NetworkMessage. Zero means one message. Not used for writers with a</span>
+<span class="cm">     * networkMessageNumber. */</span>
 <span class="w">    </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">maxEncapsulatedDataSetMessageCount</span><span class="p">;</span>
 
 <span class="w">    </span><span class="cm">/* Security Configuration</span>
@@ -1190,7 +1197,8 @@ messages, or the lack of them, never change the state of the group.</p>
 format defined in Part 14.</p>
 <div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="cm">/* Load a binary PubSub configuration, replacing the current configuration.</span>
 <span class="cm"> * Disable all components with UA_Server_disableAllPubSubComponents before</span>
-<span class="cm"> * loading.</span>
+<span class="cm"> * loading. Loading returns BadInvalidState while the PubSub driver is still</span>
+<span class="cm"> * stopping. Wait for its channels to close first.</span>
 <span class="cm"> *</span>
 <span class="cm"> * First the old configuration is removed. Then all new components are</span>
 <span class="cm"> * registered. If this fails, the incomplete new configuration is discarded and</span>
@@ -1201,7 +1209,10 @@ format defined in Part 14.</p>
 <span class="n">UA_Server_loadPubSubConfigFromByteString</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                         </span><span class="k">const</span><span class="w"> </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="n">buffer</span><span class="p">);</span>
 
-<span class="cm">/* Saves the current PubSub configuration of a server in a byteString. */</span>
+<span class="cm">/* Save the current PubSub configuration. PublishedItems templates become</span>
+<span class="cm"> * ordinary PublishedItems. Session ids and links to standalone</span>
+<span class="cm"> * SubscribedDataSets are not saved. The SecurityPolicy is not saved either, so</span>
+<span class="cm"> * files with secured groups cannot be loaded. */</span>
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_writePubSubConfigurationToByteString</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span>
 <span class="w">                                               </span><span class="n">UA_ByteString</span><span class="w"> </span><span class="o">*</span><span class="n">buffer</span><span class="p">);</span>

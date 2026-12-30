@@ -238,15 +238,17 @@ the parent PubSubConnection becomes OPERATIONAL again.
 .. code-block:: c
 
    
-   /* Enable components from the leaves up, visiting readers before writers
-    * on each connection. After manager startup succeeds, attempt every component
-    * and return the first failure, including failures during propagation to
-    * children, or Good if all succeeded. */
+   /* Enable PubSub globally and enable components from the leaves up,
+    * visiting readers before writers on each connection. Before the EventLoop
+    * starts, enabled components wait in PAUSED. After manager startup succeeds,
+    * attempt every component and return the first failure, including failures
+    * during propagation to children, or Good if all succeeded. Call this function
+    * again after a server restart. */
    UA_StatusCode UA_THREADSAFE
    UA_Server_enableAllPubSubComponents(UA_Server *server);
    
-   /* Disable all PubSubComponents.
-    * They are triggered in the following order:
+   /* Disable PubSub globally until explicitly enabled again or a new
+    * configuration is loaded. Components are disabled in the following order:
     * DataSetReader, ReaderGroups, DataSetWriter, WriterGroups, PubSubConnections.
     *
     * A timeout might occur if the writers are disabled before the readers
@@ -543,8 +545,8 @@ functions to add new fields.
    
    typedef struct {
        UA_StatusCode addResult;
-       size_t fieldAddResultsSize;
-       UA_StatusCode *fieldAddResults;
+       size_t fieldAddResultsSize;     /* Reserved, always zero */
+       UA_StatusCode *fieldAddResults; /* Reserved, always NULL */
        UA_ConfigurationVersionDataType configurationVersion;
    } UA_AddPublishedDataSetResult;
    
@@ -560,7 +562,8 @@ functions to add new fields.
    
    /* Update the settings of a disabled dataset in place. Name and NodeId are
     * immutable. Disable attached writers/readers before updating and restore
-    * their states afterwards. Plain PublishedItems fields are retained. */
+    * their states afterwards. Updating only the session or context preserves
+    * the fields. */
    UA_StatusCode UA_THREADSAFE
    UA_Server_updatePublishedDataSetConfig(UA_Server *server, const UA_NodeId pdsId,
                                           const UA_PublishedDataSetConfig *config);
@@ -589,6 +592,7 @@ handling process.
 
    
    typedef struct {
+       /* Not used. See the metadata of the PublishedDataSet. */
        UA_ConfigurationVersionDataType configurationVersion;
        UA_String fieldNameAlias;
        UA_Boolean promotedField;
@@ -622,6 +626,8 @@ handling process.
        UA_ConfigurationVersionDataType configurationVersion;
    } UA_DataSetFieldResult;
    
+   /* A PublishedDataSet supports at most 65535 fields, including those supplied
+    * by a template. Exceeding this limit returns BadOutOfRange. */
    UA_DataSetFieldResult UA_THREADSAFE
    UA_Server_addDataSetField(UA_Server *server,
                              const UA_NodeId publishedDataSet,
@@ -679,7 +685,8 @@ contained in the WriterGroup.
        UA_PubSubEncodingType encodingMimeType;
    
        /* non std. config parameter. maximum count of embedded DataSetMessage in
-        * one NetworkMessage. Not used for writers with a networkMessageNumber. */
+        * one NetworkMessage. Zero means one message. Not used for writers with a
+        * networkMessageNumber. */
        UA_UInt16 maxEncapsulatedDataSetMessageCount;
    
        /* Security Configuration
@@ -1146,7 +1153,8 @@ format defined in Part 14.
    
    /* Load a binary PubSub configuration, replacing the current configuration.
     * Disable all components with UA_Server_disableAllPubSubComponents before
-    * loading.
+    * loading. Loading returns BadInvalidState while the PubSub driver is still
+    * stopping. Wait for its channels to close first.
     *
     * First the old configuration is removed. Then all new components are
     * registered. If this fails, the incomplete new configuration is discarded and
@@ -1157,7 +1165,10 @@ format defined in Part 14.
    UA_Server_loadPubSubConfigFromByteString(UA_Server *server,
                                             const UA_ByteString buffer);
    
-   /* Saves the current PubSub configuration of a server in a byteString. */
+   /* Save the current PubSub configuration. PublishedItems templates become
+    * ordinary PublishedItems. Session ids and links to standalone
+    * SubscribedDataSets are not saved. The SecurityPolicy is not saved either, so
+    * files with secured groups cannot be loaded. */
    UA_StatusCode UA_THREADSAFE
    UA_Server_writePubSubConfigurationToByteString(UA_Server *server,
                                                   UA_ByteString *buffer);
