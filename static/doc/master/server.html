@@ -1767,8 +1767,16 @@ source and notifications, or an ObjectType’s or VariableType’s lifecycle
 callbacks. Attempts to replace a protected field return <code class="docutils literal notranslate"><span class="pre">BadNotWritable</span></code>.
 These locks do not prevent value writes or Method calls.</p>
 <p><code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_DELETE</span></code> prevents deletion through DeleteNodes and
-<code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code>. Local deletion by the admin session during server
-shutdown ignores this bit.</p>
+<code class="docutils literal notranslate"><span class="pre">UA_Server_deleteNode</span></code>. The server ignores this bit during shutdown and when
+it removes its own nodes.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_ADDREFERENCES</span></code> lets only the owner add references from or to
+the node. Don’t set it for types that others instantiate.
+<code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_DELETEREFERENCES</span></code> lets only the owner of either end delete a
+reference. Deleting a node still removes its references. Violations return
+<code class="docutils literal notranslate"><span class="pre">BadReferenceNotAllowed</span></code>. Clients count as the application.</p>
+<p><code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_OWNERBITS</span></code> can be used freely by applications and drivers for
+their own nodes. They are reserved for nodes owned by the server. Changing
+the owner clears them.</p>
 <p><code class="docutils literal notranslate"><span class="pre">UA_Server_setNodeLocks</span></code> replaces the entire mask. To unlock only the
 callbacks, read the mask with <code class="docutils literal notranslate"><span class="pre">UA_Server_getNodeLocks</span></code> and clear
 <code class="docutils literal notranslate"><span class="pre">UA_NODELOCK_CALLBACKS</span></code> before setting it again. Passing zero clears all
@@ -1778,10 +1786,13 @@ also supplies the node context locks that pointer. When releasing a callback
 on a node with an application-supplied context, the driver preserves the
 context and its lock. An application replacing either field must keep the
 callback and context compatible.</p>
-<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="n">UA_Byte</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="p">;</span>
-<span class="cp">#define UA_NODELOCK_CONTEXT   0x01u</span>
-<span class="cp">#define UA_NODELOCK_CALLBACKS 0x02u</span>
-<span class="cp">#define UA_NODELOCK_DELETE    0x04u</span>
+<div class="highlight-c notranslate"><div class="highlight"><pre><span></span><span class="k">typedef</span><span class="w"> </span><span class="n">UA_UInt16</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="p">;</span>
+<span class="cp">#define UA_NODELOCK_CONTEXT          0x01u</span>
+<span class="cp">#define UA_NODELOCK_CALLBACKS        0x02u</span>
+<span class="cp">#define UA_NODELOCK_DELETE           0x04u</span>
+<span class="cp">#define UA_NODELOCK_ADDREFERENCES    0x08u</span>
+<span class="cp">#define UA_NODELOCK_DELETEREFERENCES 0x10u</span>
+<span class="cp">#define UA_NODELOCK_OWNERBITS        0xff00u</span>
 
 <span class="n">UA_StatusCode</span><span class="w"> </span><span class="n">UA_THREADSAFE</span>
 <span class="n">UA_Server_setNodeLocks</span><span class="p">(</span><span class="n">UA_Server</span><span class="w"> </span><span class="o">*</span><span class="n">server</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeId</span><span class="w"> </span><span class="n">nodeId</span><span class="p">,</span><span class="w"> </span><span class="n">UA_NodeLockMask</span><span class="w"> </span><span class="n">locks</span><span class="p">);</span>
