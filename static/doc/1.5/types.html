@@ -739,7 +739,32 @@ seconds.</p>
 <span class="cm"> * not absolute time. */</span>
 <span class="n">UA_DateTime</span><span class="w"> </span><span class="nf">UA_DateTime_nowMonotonic</span><span class="p">(</span><span class="kt">void</span><span class="p">);</span>
 
-<span class="cm">/* Parse the humand-readable DateTime format */</span>
+<span class="cm">/* Parse the human-readable DateTime format. The canonical format (used also for</span>
+<span class="cm"> * the JSON and XML encoding) is the ISO 8601 / xs:dateTime format in UTC:</span>
+<span class="cm"> *</span>
+<span class="cm"> *   2025-03-04T12:30:45.1234567Z</span>
+<span class="cm"> *</span>
+<span class="cm"> * The parser is lenient and accepts all variants with an unambiguous meaning:</span>
+<span class="cm"> *</span>
+<span class="cm"> * - Omitted components are set to the beginning of the period (2025-03-04T12:30Z,</span>
+<span class="cm"> *   2025-03-04, 2025-03, 2025).</span>
+<span class="cm"> * - The basic format without separators (20250304T123045Z).</span>
+<span class="cm"> * - Zone offsets (+01:00, +0100, +01). A missing time zone is taken as UTC.</span>
+<span class="cm"> * - A space or a lowercase t between date and time. A lowercase z for UTC.</span>
+<span class="cm"> * - A dot or comma before the fraction. Digits below the 100ns resolution of the</span>
+<span class="cm"> *   DateTime are truncated.</span>
+<span class="cm"> * - 24:00:00 for the end of the day.</span>
+<span class="cm"> * - Leap seconds (23:59:60). As the DateTime cannot represent them, they are</span>
+<span class="cm"> *   converted to the following instant.</span>
+<span class="cm"> * - Expanded years with more than four digits and/or a sign (+12025-03-04).</span>
+<span class="cm"> * - Surrounding whitespace.</span>
+<span class="cm"> *</span>
+<span class="cm"> * Dates outside of the DateTime range are converted to the earliest/latest</span>
+<span class="cm"> * possible DateTime (UA_INT64_MIN/UA_INT64_MAX).</span>
+<span class="cm"> *</span>
+<span class="cm"> * Returns UA_STATUSCODE_BADDECODINGERROR for everything else. This includes</span>
+<span class="cm"> * dates that don't exist in the calendar (2025-02-29) and ISO 8601 week dates,</span>
+<span class="cm"> * ordinal dates and fractions of hours or minutes. */</span>
 <span class="n">UA_StatusCode</span>
 <span class="nf">UA_DateTime_parse</span><span class="p">(</span><span class="n">UA_DateTime</span><span class="w"> </span><span class="o">*</span><span class="n">dst</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="n">UA_String</span><span class="w"> </span><span class="n">str</span><span class="p">);</span>
 
